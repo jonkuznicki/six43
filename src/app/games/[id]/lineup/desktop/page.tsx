@@ -14,6 +14,7 @@ import {
 import { useLineupSaver, saveLabel } from '../../../../../lib/lineup/useLineupSaver'
 import { describeWriteError } from '../../../../../lib/lineup/persist'
 import { leaveMessage, saveThenNavigate, startGame } from '../../../../../lib/lineup/navigation'
+import { useLeaveGuard } from '../../../../../lib/lineup/leaveGuard'
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -812,6 +813,14 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
     if (!r.ok) setNavError(leaveMessage(r))
   }
 
+  // Sidebar and other in-app links wait for pending lineup + notes saves too.
+  useLeaveGuard({
+    hasPending: () => saver.hasPending() || pendingNotesRef.current !== null,
+    flush: flushAll,
+    navigate: href => router.push(href),
+    onBlocked: r => setNavError(leaveMessage(r)),
+  })
+
   // ── Innings control ───────────────────────────────────────────────────────
 
   async function changeInnings(delta: number) {
@@ -1034,14 +1043,14 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
         background: NAVY, display: 'flex', alignItems: 'center',
         gap: 12, padding: '0 16px', height: 48, flexShrink: 0,
       }}>
-        <a href="/games" onClick={e => { e.preventDefault(); void leaveTo('/games') }}
+        <a href="/games" data-leave-handler="page" onClick={e => { e.preventDefault(); void leaveTo('/games') }}
           style={{ color: 'rgba(255,255,255,0.4)', textDecoration: 'none', fontSize: 13 }}>
           ← Games
         </a>
         <div style={{ width: 1, height: 20, background: 'rgba(255,255,255,0.1)', flexShrink: 0 }} />
         <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
           {prevGameId ? (
-            <a href={`/games/${prevGameId}/lineup/desktop`}
+            <a href={`/games/${prevGameId}/lineup/desktop`} data-leave-handler="page"
               onClick={e => { e.preventDefault(); void leaveTo(`/games/${prevGameId}/lineup/desktop`, { fullLoad: true }) }}
               title="Previous game"
               style={{ color: 'rgba(255,255,255,0.55)', textDecoration: 'none', fontSize: 18, lineHeight: 1, flexShrink: 0, padding: '0 2px' }}>
@@ -1075,7 +1084,7 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
             )}
           </div>
           {nextGameId ? (
-            <a href={`/games/${nextGameId}/lineup/desktop`}
+            <a href={`/games/${nextGameId}/lineup/desktop`} data-leave-handler="page"
               onClick={e => { e.preventDefault(); void leaveTo(`/games/${nextGameId}/lineup/desktop`, { fullLoad: true }) }}
               title="Next game"
               style={{ color: 'rgba(255,255,255,0.55)', textDecoration: 'none', fontSize: 18, lineHeight: 1, flexShrink: 0, padding: '0 2px' }}>
@@ -1214,7 +1223,7 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
           {/* Play Game button — visible when status is scheduled or lineup_ready */}
           {(game?.status === 'scheduled' || game?.status === 'lineup_ready' || game?.status === 'in_progress') && (
             <a
-              href={`/games/${params.id}/in-game`}
+              href={`/games/${params.id}/in-game`} data-leave-handler="page"
               onClick={e => { e.preventDefault(); void playGame() }}
               aria-disabled={leaving}
               style={{
@@ -1278,7 +1287,7 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
         }}>
           <span style={{ fontSize: 12, color: '#E8A020', fontWeight: 700 }}>▶ Game in progress</span>
           <a
-            href={`/games/${params.id}/in-game`}
+            href={`/games/${params.id}/in-game`} data-leave-handler="page"
             onClick={e => { e.preventDefault(); void playGame() }}
             style={{
               fontSize: 12, fontWeight: 700, padding: '4px 12px', borderRadius: 5,
