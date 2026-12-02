@@ -13,6 +13,7 @@ import {
 import { useLineupSaver, saveLabel } from '../../../../lib/lineup/useLineupSaver'
 import { describeWriteError } from '../../../../lib/lineup/persist'
 import { leaveMessage, saveThenNavigate, startGame } from '../../../../lib/lineup/navigation'
+import { useLeaveGuard } from '../../../../lib/lineup/leaveGuard'
 import { shareLineupPdf, makeLineupFilename } from '../../../../lib/shareLineup'
 
 const POSITION_COLORS: Record<string, { bg: string; color: string }> = {
@@ -99,6 +100,14 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
     setLeaving(false)
     if (!r.ok) setNavError(leaveMessage(r))
   }
+
+  // Bottom navigation and other in-app links wait for pending saves too.
+  useLeaveGuard({
+    hasPending: saver.hasPending,
+    flush: saver.flush,
+    navigate: href => router.push(href),
+    onBlocked: r => setNavError(leaveMessage(r)),
+  })
 
   /** Play Game: save the lineup, then the game status, then open the in-game view. */
   async function playGame() {
@@ -465,7 +474,7 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
 
         {/* ── HEADER ── */}
         <div style={{ padding: '1rem 1rem 0' }}>
-          <Link href="/games" onClick={e => { e.preventDefault(); void leaveTo('/games') }} style={{
+          <Link href="/games" data-leave-handler="page" onClick={e => { e.preventDefault(); void leaveTo('/games') }} style={{
             fontSize: '13px', color: `rgba(var(--fg-rgb), 0.45)`,
             textDecoration: 'none', display: 'block', marginBottom: '0.75rem',
           }}>
@@ -490,7 +499,7 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
                 </div>
               )}
             </div>
-            <Link href="/games" onClick={e => { e.preventDefault(); void leaveTo('/games') }} style={{
+            <Link href="/games" data-leave-handler="page" onClick={e => { e.preventDefault(); void leaveTo('/games') }} style={{
               padding: '8px 16px', borderRadius: '6px',
               background: 'var(--accent)', color: 'var(--accent-text)',
               fontSize: '13px', fontWeight: 700, textDecoration: 'none',
@@ -547,7 +556,7 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
             {/* Play Game button */}
             {(game?.status === 'scheduled' || game?.status === 'lineup_ready' || game?.status === 'in_progress') && (
               <a
-                href={`/games/${params.id}/in-game`}
+                href={`/games/${params.id}/in-game`} data-leave-handler="page"
                 onClick={e => { e.preventDefault(); void playGame() }}
                 aria-disabled={leaving}
                 style={{
