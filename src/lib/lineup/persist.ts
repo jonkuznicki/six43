@@ -53,10 +53,19 @@ export async function writeLineupRows(
   return { error: error ? { message: error.message, code: (error as any).code } : null }
 }
 
+/**
+ * The database refused the write for permission reasons (view-only access, a
+ * lineup locked by the owner, or no access). Retrying can't help; the coach
+ * should reload to see the lineup as it is now.
+ */
+export function isPermissionError(err: WriteError | null | undefined): boolean {
+  if (!err) return false
+  return err.code === '42501' || /row-level security|permission|locked by the team owner|view-only access/i.test(err.message)
+}
+
 /** Plain-language save error for coaches. */
 export function describeWriteError(err: WriteError): string {
-  const permission = err.code === '42501' || /row-level security|permission/i.test(err.message)
-  return permission
-    ? 'You don’t have permission to edit this lineup, so your last change wasn’t saved.'
+  return isPermissionError(err)
+    ? 'You don’t have permission to make this change (the lineup may have been locked by the team owner), so it wasn’t saved. Reload to see the current lineup.'
     : 'Your last change wasn’t saved. Check your connection and try again.'
 }

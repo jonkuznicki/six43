@@ -12,7 +12,8 @@ import {
   applyCellEdits, benchPerInning as benchLimitFor, copyInning, editMessage, setAbsent, swapInInning, type CellEdit,
 } from '../../../../../lib/lineup/rules'
 import { useLineupSaver, saveLabel } from '../../../../../lib/lineup/useLineupSaver'
-import { describeWriteError } from '../../../../../lib/lineup/persist'
+import { describeWriteError, isPermissionError } from '../../../../../lib/lineup/persist'
+import { loadLineupAccess } from '../../../../../lib/lineup/permissions'
 import { leaveMessage, saveThenNavigate, startGame } from '../../../../../lib/lineup/navigation'
 import { useLeaveGuard } from '../../../../../lib/lineup/leaveGuard'
 
@@ -195,23 +196,11 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
     setTeamPositions(positions)
     setActivePos(positions[0] ?? 'P')
 
-    // Check membership: read_only flag, owner role, and locked status
-    const { data: { user } } = await supabase.auth.getUser()
-    if (user && (gameData as any)?.season?.team_id) {
-      const { data: membership } = await supabase
-        .from('team_members')
-        .select('read_only, role')
-        .eq('team_id', (gameData as any).season.team_id)
-        .eq('user_id', user.id)
-        .maybeSingle()
-      const isTeamCreator = (gameData as any)?.season?.team?.user_id === user.id
-      const ownerRole = isTeamCreator || membership?.role === 'owner'
-      setIsOwner(ownerRole)
-      if (membership?.read_only) setReadOnly(true)
-      const isLocked = (gameData as any)?.locked ?? false
-      setLocked(isLocked)
-      if (isLocked && !ownerRole) setReadOnly(true)
-    }
+    // Owner / view-only / locked (shared with mobile; the database enforces the same rules)
+    const access = await loadLineupAccess(supabase, gameData)
+    setIsOwner(access.isOwner)
+    setLocked(access.locked)
+    if (access.readOnly) setReadOnly(true)
 
     // Load position history (runs before slot check so it's available after batting order modal)
     if (gameData?.season_id) {
@@ -506,7 +495,7 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
   // saved by the save queue: every changed row, in one atomic write.
 
   function commit(newSlots: any[], changedIds: string[]) {
-    if (!changedIds.length) return
+    if (readOnly || !changedIds.length) return
     // Capture now: state updaters run later, after slotsRef has moved on.
     const before = slotsRef.current
     setHistory(h => [...h.slice(-49), before])
@@ -628,6 +617,7 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
   // ── Batting order ─────────────────────────────────────────────────────────
 
   async function nudgeBattingOrder(slotId: string, dir: 'up' | 'down') {
+    if (readOnly) return
     const active = slotsRef.current.filter(s => s.availability !== 'absent')
     const idx = active.findIndex(s => s.id === slotId)
     if (dir === 'up' && idx === 0) return
@@ -643,7 +633,7 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
   }
 
   async function handleDrop(targetId: string) {
-    if (!dragId || dragId === targetId) { setDragId(null); setDragOverId(null); return }
+    if (readOnly || !dragId || dragId === targetId) { setDragId(null); setDragOverId(null); return }
     const active = slotsRef.current.filter(s => s.availability !== 'absent')
     const fi = active.findIndex(s => s.id === dragId)
     const ti = active.findIndex(s => s.id === targetId)
@@ -1239,8 +1229,9 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
               {game?.status === 'in_progress' ? '▶ In Game' : '▶ Play Game'}
             </a>
           )}
-          <div style={{ width: 1, height: 20, background: 'rgba(255,255,255,0.1)' }} />
-          {confirmDelete ? (
+          {isOwner && <div style={{ width: 1, height: 20, background: 'rgba(255,255,255,0.1)' }} />}
+          {/* Only the owner can delete a game (enforced by the database) */}
+          {!isOwner ? null : confirmDelete ? (
             <>
               <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)' }}>Delete this game?</span>
               <button onClick={deleteGame} disabled={deleting} style={{ ...topBtn(true), color: '#E87060' }}>
@@ -1350,12 +1341,17 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
           </span>
           <div style={{ flex: 1 }} />
           <button
-            onClick={async () => { setNavError(null); await saver.retry() }}
+            onClick={async () => {
+              setNavError(null)
+              // A refused (permission) change can't succeed on retry: reload to show the lineup as it is now
+              if (isPermissionError(saver.state.error)) saver.discardAndReload()
+              else await saver.retry()
+            }}
             style={{
               background: 'rgba(232,112,96,0.15)', border: '1px solid rgba(232,112,96,0.4)', color: '#E87060',
               borderRadius: 5, padding: '4px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer', flexShrink: 0,
             }}
-          >Retry</button>
+          >{isPermissionError(saver.state.error) ? 'Reload lineup' : 'Retry'}</button>
           {navError && (
             <button onClick={() => setNavError(null)} style={{
               background: 'none', border: 'none', color: '#E87060', cursor: 'pointer',

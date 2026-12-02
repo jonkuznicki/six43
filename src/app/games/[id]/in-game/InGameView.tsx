@@ -156,6 +156,7 @@ export default function InGameView({
   function assignPosition(slotId: string, ii: number, pos: string | null) {
     if (locked) return
     setLocalSlots(prev => {
+      const before = prev.find(s => s.id === slotId)?.inning_positions ?? []
       const next = prev.map(s => {
         if (s.id !== slotId) return s
         const positions = [...(s.inning_positions ?? [])]
@@ -167,11 +168,19 @@ export default function InGameView({
         supabase.from('lineup_slots')
           .update({ inning_positions: updated.inning_positions })
           .eq('id', slotId)
-          .then(() => {})
+          .then(({ error }) => {
+            if (!error) return
+            // Refused or failed: put the screen back so it matches what's saved, and say why
+            setLocalSlots(cur => cur.map(s => s.id === slotId ? { ...s, inning_positions: before } : s))
+            setPositionSaveError(error.code === '42501'
+              ? 'That change wasn’t saved: the lineup is locked by the team owner, or you have view-only access.'
+              : 'That change wasn’t saved. Check your connection and try again.')
+          })
       }
       return next
     })
   }
+  const [positionSaveError, setPositionSaveError] = useState<string | null>(null)
 
   // ── Scoreboard ────────────────────────────────────────────────────────────
   const notesRawRef = useRef<string | null>(game.notes ?? null)
@@ -632,6 +641,19 @@ export default function InGameView({
   // ─────────────────────────────────────────────────────────────────────────
   return (
     <div ref={containerRef} style={containerStyle}>
+
+      {positionSaveError && (
+        <div role="alert" style={{
+          background: 'rgba(232,112,96,0.09)', borderBottom: '1px solid rgba(232,112,96,0.3)',
+          padding: '7px 16px', display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0,
+          fontSize: 13, color: '#E87060',
+        }}>
+          <span style={{ flex: 1 }}>⚠ {positionSaveError}</span>
+          <button onClick={() => setPositionSaveError(null)} aria-label="Dismiss" style={{
+            background: 'none', border: 'none', color: '#E87060', cursor: 'pointer', fontSize: 16, lineHeight: 1, padding: '0 4px',
+          }}>×</button>
+        </div>
+      )}
 
       {/* ── HEADER ─────────────────────────────────────────────────────────── */}
       <div style={{

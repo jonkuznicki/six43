@@ -15,7 +15,8 @@ export interface FakeSupabase {
   client: any
   db: Tables
   writes: Array<{ table: string; op: string; payload: any }>
-  setWritesFail: (fail: boolean) => void
+  /** true = network-style failure; an object = that error (e.g. { code: '42501' } for a permission refusal) */
+  setWritesFail: (fail: boolean | { message: string; code: string }) => void
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
@@ -23,7 +24,7 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 export function createFakeSupabase(seed: Tables, opts: { userId?: string; writeDelayMs?: number } = {}): FakeSupabase {
   const db: Tables = clone(seed)
   const writes: FakeSupabase['writes'] = []
-  let failWrites = false
+  let failWrites: boolean | { message: string; code: string } = false
   const delay = opts.writeDelayMs ?? 15
 
   class Query implements PromiseLike<any> {
@@ -76,7 +77,7 @@ export function createFakeSupabase(seed: Tables, opts: { userId?: string; writeD
 
       await new Promise(r => setTimeout(r, delay))
       writes.push({ table: this.table, op: this.op, payload: clone(this.payload ?? null) })
-      if (failWrites) return { data: null, error: { message: 'Failed to fetch', code: '' } }
+      if (failWrites) return { data: null, error: failWrites === true ? { message: 'Failed to fetch', code: '' } : failWrites }
 
       const table = (db[this.table] ??= [])
       if (this.op === 'update') {
@@ -106,7 +107,7 @@ export function createFakeSupabase(seed: Tables, opts: { userId?: string; writeD
     rpc: async () => ({ data: null, error: null }),
   }
 
-  return { client, db, writes, setWritesFail: (f: boolean) => { failWrites = f } }
+  return { client, db, writes, setWritesFail: (f: boolean | { message: string; code: string }) => { failWrites = f } }
 }
 
 /**
