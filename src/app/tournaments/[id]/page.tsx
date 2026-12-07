@@ -6,6 +6,7 @@ import AddSlotButtons from './AddSlotButtons'
 import HowItWorks from './HowItWorks'
 import DeleteTournamentButton from './DeleteTournamentButton'
 import { formatTime } from '../../../lib/formatTime'
+import { canEditGames, loadTeamRole } from '../../../lib/teamAccess'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,7 +31,7 @@ export default async function TournamentPage({ params }: { params: { id: string 
 
   const { data: tournament } = await supabase
     .from('tournaments')
-    .select('*, season:seasons(id, innings_per_game, team:teams(name))')
+    .select('*, season:seasons(id, team_id, innings_per_game, team:teams(name))')
     .eq('id', params.id)
     .single()
 
@@ -44,6 +45,8 @@ export default async function TournamentPage({ params }: { params: { id: string 
     .order('game_date', { ascending: true })
     .order('game_time', { ascending: true, nullsFirst: false })
 
+  // View-only coaches can see the tournament but not change it (the database refuses them).
+  const canEdit     = canEditGames(await loadTeamRole(supabase, (tournament.season as any)?.team_id))
   const today       = new Date().toISOString().split('T')[0]
   const seasonId    = (tournament.season as any)?.id ?? tournament.season_id
   const inningsPG   = (tournament.season as any)?.innings_per_game ?? 6
@@ -110,7 +113,7 @@ export default async function TournamentPage({ params }: { params: { id: string 
           )}
         </div>
 
-        {isPlaceholder && <SwapButton placeholder={game} seasonId={seasonId} />}
+        {isPlaceholder && canEdit && <SwapButton placeholder={game} seasonId={seasonId} />}
       </div>
     )
   }
@@ -168,7 +171,7 @@ export default async function TournamentPage({ params }: { params: { id: string 
         </div>
       )}
 
-      <AddSlotButtons
+      {canEdit && <AddSlotButtons
         tournamentId={params.id}
         seasonId={seasonId}
         inningsPerGame={inningsPG}
@@ -176,11 +179,13 @@ export default async function TournamentPage({ params }: { params: { id: string 
         endDate={tournament.end_date}
         poolCount={poolGames.length}
         bracketCount={bracketGames.length}
-      />
+      />}
 
-      <div style={{ marginTop: '2.5rem', paddingTop: '1.5rem', borderTop: '0.5px solid var(--border)' }}>
-        <DeleteTournamentButton tournamentId={params.id} />
-      </div>
+      {canEdit && (
+        <div style={{ marginTop: '2.5rem', paddingTop: '1.5rem', borderTop: '0.5px solid var(--border)' }}>
+          <DeleteTournamentButton tournamentId={params.id} />
+        </div>
+      )}
     </main>
   )
 }

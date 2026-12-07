@@ -1,5 +1,15 @@
 import { NextResponse } from 'next/server'
 import { createServerClient } from '../../../../lib/supabase-server'
+import { describeChangeError } from '../../../../lib/teamAccess'
+
+// Status for an error from swap_tournament_placeholder (migration 095).
+function statusFor(code?: string) {
+  if (code === '42501') return 403
+  if (code === '22023') return 400
+  if (code === 'P0002') return 404
+  if (code === '23505') return 409
+  return 500
+}
 
 export async function POST(request: Request) {
   const supabase = await createServerClient()
@@ -49,27 +59,26 @@ export async function POST(request: Request) {
     }
   }
 
-  // 1. Update real game with tournament context + merged notes
-  const { error: updateErr } = await supabase
-    .from('games')
-    .update({
-      tournament_id: placeholder.tournament_id,
-      game_type:     placeholder.game_type,
-      notes:         mergedNotes,
-    })
-    .eq('id', real_game_id)
-
-  if (updateErr) return NextResponse.json({ error: updateErr.message }, { status: 500 })
-
-  // 2. Clear any auto-created empty slots on the real game so re-point won't conflict
-  await supabase.from('lineup_slots').delete().eq('game_id', real_game_id)
-
-  // 3. Re-point lineup_slots and pitcher_plans from placeholder → real game
-  await supabase.from('lineup_slots').update({ game_id: real_game_id }).eq('game_id', placeholder_id)
-  await supabase.from('pitcher_plans').update({ game_id: real_game_id }).eq('game_id', placeholder_id)
-
-  // 4. Delete placeholder (cascades any leftover rows)
-  await supabase.from('games').delete().eq('id', placeholder_id)
+  // One transaction, run with the coach's own permissions (migration 095):
+  // copy the tournament context + merged notes onto the real game, replace its
+  // auto-created lineup with the placeholder's lineup, pitcher plans and extra
+  // pitchers, then delete the placeholder. Any refusal or conflict rolls the
+  // whole swap back, so nothing attached to the placeholder can be lost.
+  const { error } = await supabase.rpc('swap_tournament_placeholder', {
+    p_placeholder_id: placeholder_id,
+    p_real_game_id:   real_game_id,
+    p_notes:          mergedNotes,
+  })
+  if (error) {
+    const message = error.code === '23505'
+      ? 'The real game already has pitching plans that clash with the placeholder’s, so nothing was changed. Clear them on the real game and try again.'
+      : error.code === '42501'
+        ? describeChangeError(error, 'The swap')
+        : error.code === '22023' || error.code === 'P0002'
+          ? error.message                      // the function's own validation messages
+          : 'The swap wasn’t saved, and nothing was changed. Check your connection and try again.'
+    return NextResponse.json({ error: message }, { status: statusFor(error.code) })
+  }
 
   return NextResponse.json({ success: true, game_id: real_game_id })
 }

@@ -14,9 +14,11 @@ export interface LineupAccess {
   /** True for view-only coaches, and for non-owners while the lineup is locked. */
   readOnly: boolean
   locked: boolean
+  /** A view-only coach: no game or lineup writes at all, locked or not. */
+  viewOnly: boolean
 }
 
-export const FULL_ACCESS: LineupAccess = { isOwner: false, readOnly: false, locked: false }
+export const FULL_ACCESS: LineupAccess = { isOwner: false, readOnly: false, locked: false, viewOnly: false }
 
 type Client = { auth: { getUser: () => Promise<{ data: { user: { id: string } | null } }> }; from: (t: string) => any }
 
@@ -28,7 +30,7 @@ export async function loadLineupAccess(client: Client, game: any): Promise<Lineu
   const teamId = game?.season?.team_id
   const locked = !!game?.locked
   const { data: { user } } = await client.auth.getUser()
-  if (!user || !teamId) return { isOwner: false, readOnly: false, locked }
+  if (!user || !teamId) return { isOwner: false, readOnly: false, locked, viewOnly: false }
 
   const { data: membership } = await client
     .from('team_members')
@@ -38,8 +40,9 @@ export async function loadLineupAccess(client: Client, game: any): Promise<Lineu
     .maybeSingle()
 
   const isOwner = game?.season?.team?.user_id === user.id || membership?.role === 'owner'
-  const readOnly = !!membership?.read_only || (locked && !isOwner)
-  return { isOwner, readOnly, locked }
+  const viewOnly = !isOwner && !!membership?.read_only
+  const readOnly = viewOnly || (locked && !isOwner)
+  return { isOwner, readOnly, locked, viewOnly }
 }
 
 /** The badge the builders show next to the date when editing is off. */

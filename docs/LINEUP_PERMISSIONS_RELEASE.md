@@ -1,97 +1,148 @@
-# Lineup permissions release (migrations 093 + 094)
+# Lineup permissions release (migrations 094 + 095)
 
-Branch `fix/lineup-permissions`. Database-enforced lineup locks and view-only access, plus a
-fix for two membership-escalation gaps found while building it. Follows
-[`DEPLOYMENT_RUNBOOK.md`](DEPLOYMENT_RUNBOOK.md); nothing here has been applied to production.
+Branch `fix/lineup-permissions-094`. Database-enforced lineup locks and view-only access, an
+atomic tournament swap, and the app changes needed to work with them. Follows
+[`DEPLOYMENT_RUNBOOK.md`](DEPLOYMENT_RUNBOOK.md).
+
+| Migration | Status |
+|---|---|
+| `093` only the team owner can write `team_members` | **Live in production** since 2026-12-07 (applied and verified; preflight: 18 memberships, 12 accepted, 6 pending, none flagged) |
+| `094` locks and view-only enforced by the database | Not applied |
+| `095` atomic tournament placeholder swap | Not applied |
+
+Production does **not** have the `supabase_migrations.schema_migrations` table: migrations are
+applied as SQL and nothing is recorded there (runbook §4 "Migration process"). Don't add history
+rows when applying or rolling back.
 
 ## What changes
 
-### Migration 093 — only the team owner can write `team_members`
-Found and reproduced on local Supabase while designing 094 (present in production today):
+### Migration 094: locks and view-only enforced by the database
 
-| Gap | Before | After |
-|---|---|---|
-| Self-promotion | A member could update their **own** row: set `owner_user_id` to themselves, clear `read_only`, set `role = 'owner'` | Only the team creator can update membership rows |
-| Join any team | Any signed-in user who knew a team id could **insert** themselves as an accepted member and then read/write that team | Only the team creator can insert membership rows |
+| Role | `games` | `lineup_slots` | `seasons` |
+|---|---|---|---|
+| **Owner** (team creator, or accepted member with role `owner` issued by the creator) | Everything, incl. lock/unlock and delete | Everything, locked or not | Delete (and everything else, as before) |
+| **Editor** (accepted member, not view-only) | Create and edit (status, score, notes, Home/Away, innings…), including on locked games. **Cannot** lock/unlock or delete, except tournament **placeholder** games | Full edits while unlocked. On a **locked** game only `pitch_count` may change | **Cannot delete** (other season edits unchanged; see follow-ups) |
+| **View-only** | No writes | No writes (pitch counts included) | Cannot delete |
+| Outsider / anonymous | No access (unchanged) | No access (unchanged) | No access (unchanged) |
 
-The app never needs a coach to write their own membership (invites are created and accepted
-server-side with the service role; only the owner toggles view-only or removes coaches in Settings),
-so no workflow changes. Reads are unchanged. No data is changed.
-
-### Migration 094 — locks and view-only enforced by the database
-
-| Role | `games` | `lineup_slots` |
-|---|---|---|
-| **Owner** (team creator, or accepted member with role `owner` issued by the creator) | Everything, incl. lock/unlock and delete | Everything, locked or not |
-| **Editor** (accepted member, not view-only) | Create and edit (status, score, notes, Home/Away, innings…), including on locked games. **Cannot** lock/unlock or delete — except tournament **placeholder** games (swap flow) | Full edits while unlocked. On a **locked** game: **only `pitch_count`** may change; positions, batting order, attendance, planned positions, moving rows, inserts and deletes are refused |
-| **View-only** | No writes | No writes (pitch counts included) |
-| Outsider / anonymous | No access (unchanged) | No access (unchanged) |
-
-- Memberships count only if issued by the team's creator (`owner_user_id = teams.user_id`), so any
-  row altered through the 093 gap grants no game/lineup write access.
-- Implemented as `BEFORE` triggers (`enforce_game_access`, `trg_lineup_slots_enforce_access`) that
-  raise SQLSTATE `42501` with a plain message, so refusals always reach the app as errors — never a
-  silent "0 rows updated". Existing RLS policies (who can see/reach rows) are unchanged.
+- Memberships count only if issued by the team's creator (`owner_user_id = teams.user_id`).
+- `BEFORE` triggers (`enforce_game_access`, `trg_lineup_slots_enforce_access`,
+  `enforce_season_delete`) raise SQLSTATE `42501` with a plain message, so refusals always reach
+  the app as errors, never a silent "0 rows updated". Existing RLS policies are unchanged.
 - The pitch-count exception compares the whole row minus `pitch_count`/`updated_at`, so columns
   added later are protected automatically.
 - Service-role / maintenance connections (no `auth.uid()`) are unaffected.
-- Cascades: deleting a game (owner) removes its lineup as before. A non-owner deleting a season or a
-  roster player whose rows sit in a locked game is now refused (it would change a locked lineup).
+- **Season deletion is owner-only.** Deleting a season removes every game and lineup in it, so
+  editors and view-only coaches are refused (before 094 any accepted member could).
+
+#### Cascades (deleting a team or season)
+Deleting a team or season removes its games and lineups through `ON DELETE CASCADE`, including
+**locked** games. The game/lineup triggers allow a row through only when **all** of these hold:
+
+1. it is a cascade (`pg_trigger_depth() > 1`, measured: 1 for a direct statement, 2 in a cascade),
+2. it is a `DELETE` (or the `ON DELETE SET NULL` of `games.tournament_id` changing nothing else), and
+3. the parent row is **already gone** in this statement (the season/team no longer exists).
+
+Why this can't be used to bypass the rules:
+- The parent delete is itself authorised: a team only by its creator (RLS), a season only by an
+  owner (`enforce_season_delete`). If that is refused, nothing cascades.
+- `seasons.team_id`, `games.season_id`, `lineup_slots.game_id` are `NOT NULL` and non-deferrable,
+  so a child row can't exist while its parent is missing outside a cascade.
+- A direct `DELETE`/`UPDATE` by a coach is depth 1, so it gets the full checks. No
+  `SECURITY DEFINER` function writes these tables.
+- Tested: `tests/rls/l3-cascades-and-swap.test.ts` (direct deletes still refused, editor/viewer/
+  forged-membership season deletes refused, owner/co-owner/creator deletes cascade fully).
+
+Deleting a **player** still runs the full lineup checks: an editor can't remove a player who sits
+in a locked lineup (the owner can), and a view-only coach can't. Deleting a **tournament** sets
+`games.tournament_id` to null and changes nothing else.
+
+#### Internal functions are not callable
+`team_access_role`, `season_team_id` and the three trigger functions have `EXECUTE` revoked from
+`PUBLIC`, `anon`, `authenticated` and `service_role` (Supabase grants new functions to all of them
+by default). The app never calls them. Triggers still run them, as the table owner.
+
+### Migration 095: atomic tournament swap
+`swap_tournament_placeholder(placeholder, real_game, notes)` (`SECURITY INVOKER`, so RLS and the
+094 rules apply as the coach) does the whole swap in one transaction: tournament context and merged
+notes onto the real game, its auto-created lineup replaced by the placeholder's lineup, pitcher
+plans and extra pitchers moved, then the placeholder deleted. Any refusal or conflict (locked real
+game, view-only coach, clashing pitcher plan) rolls everything back. Before, the route made five
+separate writes and could lose the placeholder's lineup halfway through. Executable by
+`authenticated` only. 095 does not depend on 094 and can stay if 094 is rolled back.
 
 ### App changes (no redesign)
-- Shared `src/lib/lineup/permissions.ts` (owner / view-only / locked), used by desktop (same
-  behaviour as before) and now **mobile**: 🔒 LOCKED / VIEW ONLY badge, editing tools hidden, taps
-  do nothing; Print, Share, views and navigation remain.
-- A change refused by the database (e.g. the owner locked the lineup mid-session) shows
-  **Reload lineup** instead of Retry; it discards the refused edits and reloads without the
-  "Leave site?" prompt. Network failures still show Retry.
-- Desktop **Delete** game is shown to owners only (the database now refuses others).
-- Pages that used to ignore write errors now say when a change was refused: Pitching (pitch
-  counts), in-game position changes (reverted on screen), attendance (stays on the page).
+- `src/lib/teamAccess.ts`: the coach's role as the database sees it (owner/editor/viewer), the
+  capability helpers and plain-language error messages.
+- **Games:** view-only coaches see a "View only" note instead of New game, Tournament, Import and
+  GameChanger refresh. Game cards and the preview panel hide Delete unless allowed (owner, or editor
+  on a placeholder), and viewers can't change scores. Score, edit and delete errors are shown and
+  nothing is removed from screen unless the database removed it.
+- **Schedule refresh / import:** "removed" games can only be selected by the owner (others see
+  "only the team owner can remove games"). Every insert/update/delete is checked and failures are
+  listed ("3 of 4 changes applied. Not applied: …") instead of reloading as if all succeeded.
+- **Settings:** team/season delete show the error and keep the item when the delete fails or
+  removes nothing (Settings only lists teams you created).
+- **Roster:** player delete shows why it was refused (locked lineup / view-only) and keeps the
+  player on screen.
+- **Tournaments:** swap uses 095, with clear errors; add-slot, swap and delete-tournament are
+  hidden from view-only coaches; errors are shown. Creating a tournament whose games are refused
+  removes the empty tournament.
+- **Lineup (desktop/mobile), in-game view:** view-only coaches can't change the box score; in-game
+  Home/Away, score and End game revert and explain when refused.
 
 ## Release plan
-1. **Before anything:** run the read-only audit below against production (separate approval) and
-   review the results. Rows in query 1/2 should be investigated before or right after release.
-2. Backup/verify per runbook §2 (B1). Confirm PITR or a fresh backup.
-3. Merge the PR (CI applies every migration from scratch and runs the local-DB suites).
-4. **Database first, then app.** Apply `093` then `094` to production (SQL Editor or a deliberate
-   `supabase db push` from a dedicated, afterwards-unlinked session — runbook §4 "Migration process").
-   The currently deployed app keeps working: it only hides controls, and refusals surface through
-   the existing save-error banner.
-5. Let Vercel deploy the merged `main`.
-6. Verify (runbook step 8), with real accounts on a throwaway game:
-   owner edits + locks; an editor sees 🔒 LOCKED on phone and desktop, cannot change positions, can
-   record a pitch count; a view-only coach cannot change anything; outsider access unchanged.
-7. Re-run the audit; query 1/2 should be unchanged or reviewed.
+Order matters: the new app calls 095, and 094 should only go live once the app handles its
+refusals.
+
+1. Backup/verify per runbook §2 (B1). Confirm PITR or a fresh backup.
+2. **Dress rehearsal** of 094 + 095 on a restored copy of the latest backup (as for 093): apply
+   with `SET LOCAL lock_timeout = '5s'`, run post-checks, the cascade/role smoke tests and the
+   rollback, then re-apply.
+3. Open and merge the PR (CI applies every migration from scratch and runs the local-DB suites).
+4. **Apply 095** to production (SQL Editor, in `BEGIN … COMMIT` with a 5-second lock timeout).
+   It only adds a function; the deployed app doesn't use it yet.
+5. **Deploy the app** (Vercel deploys the merged `main`). It works with or without 094.
+6. **Apply 094** to production the same way.
+7. Verify with real accounts on a throwaway team/game:
+   - owner: edits, locks, deletes a game, deletes a season containing a locked game, swaps a placeholder;
+   - editor: sees 🔒 LOCKED, can't change positions, can record a pitch count, can't delete a season
+     or a non-placeholder game, gets a message (not a vanished item) if they try;
+   - view-only: no edit controls; nothing changes;
+   - outsider: no access.
+8. Re-run audit queries 1–2 (below); results should match the 093 preflight.
 
 ## Rollback
-- **App:** Vercel Instant Rollback to the previous production deployment (runbook §3a). Safe with
-  the migrations in place (the old app only hides controls).
-- **094 only** (preferred if lock/view-only enforcement misbehaves; keeps the 093 security fix):
+- **App:** Vercel Instant Rollback to the previous production deployment (runbook §3a). Safe
+  with 094/095 in place, except that the old app's swap is non-atomic and its Settings/Roster
+  screens hide failed deletes. Prefer rolling back 094 if only enforcement misbehaves.
+- **094 only** (keeps 093 and 095). No migration-history line: production doesn't have the table.
 
 ```sql
 BEGIN;
+SET LOCAL lock_timeout = '5s';
+DROP TRIGGER IF EXISTS enforce_season_delete ON public.seasons;
 DROP TRIGGER IF EXISTS trg_lineup_slots_enforce_access ON public.lineup_slots;
 DROP TRIGGER IF EXISTS enforce_game_access ON public.games;
+DROP FUNCTION IF EXISTS public.enforce_season_delete();
 DROP FUNCTION IF EXISTS public.enforce_lineup_access();
 DROP FUNCTION IF EXISTS public.enforce_game_access();
 DROP FUNCTION IF EXISTS public.team_access_role(uuid);
 DROP FUNCTION IF EXISTS public.season_team_id(uuid);
--- only if production records migrations in this table:
-DELETE FROM supabase_migrations.schema_migrations WHERE version = '094';
 COMMIT;
 ```
-  Verified on local Supabase: after this, all pre-094 tests pass, 093 protections remain, and 094
-  re-applies cleanly.
-- **093** should not be rolled back (it re-opens the membership gaps). If it must be, restore the
-  previous `team_members_insert/update/delete` policies from migration 021.
+  If the lock timeout fires, nothing changed; retry when traffic is lower. Verified on local
+  Supabase: after this, pre-094 behaviour returns, 093 protections remain, and 094 re-applies.
+- **095:** leave in place (the deployed app needs it). Only after rolling the app back to a version
+  that doesn't call it: `DROP FUNCTION IF EXISTS public.swap_tournament_placeholder(uuid, uuid, text);`
+- **093** should not be rolled back (it re-opens the membership gaps).
 
-## Read-only audit (do not run against production without approval)
+## Read-only audit
 
 ```sql
 BEGIN TRANSACTION READ ONLY;
 
--- 1. Memberships NOT issued by the team's creator (possible use of the 093 gaps)
+-- 1. Memberships NOT issued by the team's creator
 SELECT tm.id AS membership_id, tm.team_id, tm.role, tm.read_only,
        tm.accepted_at IS NOT NULL AS accepted, tm.owner_user_id = tm.user_id AS owner_set_to_self, tm.created_at
 FROM public.team_members tm JOIN public.teams t ON t.id = tm.team_id
@@ -109,14 +160,23 @@ SELECT (SELECT count(*) FROM public.games WHERE locked) AS locked_games,
 
 ROLLBACK;
 ```
-Returns ids, flags and timestamps only (no names or emails). Validated locally: empty on clean data,
-and it reports an injected self-issued `owner` membership.
+Returns ids, flags and timestamps only (no names or emails).
 
 ## Follow-up work (not in this release)
-View-only coaches can still **write** these tables (their policies admit any accepted member):
-`players` (roster), `seasons`, `pitcher_plans`, `game_extra_pitchers` (extra pitchers on a game),
-`player_eval_notes`, `tournaments`. Same for any membership row flagged by audit query 1 until it is
-reviewed. Extend the 094 approach (role check + `42501`) table by table, with tests.
+- **View-only writes on other tables.** View-only coaches can still write `players` (roster),
+  `seasons` (except delete), `pitcher_plans`, `game_extra_pitchers`, `player_eval_notes` and
+  `tournaments`: their policies admit any accepted member. Some screens (Roster, Pitching, eval
+  notes) still offer these edits to viewers. Extend the 094 approach (role check + `42501`) table
+  by table, with tests and UI gating.
+- **Account deletion fails for owners who have invited coaches** (pre-existing, not caused by
+  094). `team_members.owner_user_id → auth.users` is `NO ACTION`, so deleting such an owner's
+  account ("Database error deleting user") is refused. Fix with `ON DELETE CASCADE` on that key (or
+  delete the owner's issued memberships first in `/api/account/delete`). Tracked as an `it.todo` in
+  `tests/rls/l3-cascades-and-swap.test.ts`. The same error leaves test users behind in local
+  RLS-suite cleanup.
+- **Membership read exposure:** review whether members should see other teams' membership rows.
+- Not changed, unused today: `DuplicateGameButton`, `GameNotes`, `GameStatusToggle`, `ShareButton`,
+  `LineupWithNotes` (no screen renders them).
 
 Other known limits: concurrent edits are last-write-wins per row; the database does not enforce one
 player per position or the bench limit (the app does); browser Back/Forward can't be held (see #4).

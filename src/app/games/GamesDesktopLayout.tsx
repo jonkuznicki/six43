@@ -7,6 +7,7 @@ import GamePreviewPanel from './GamePreviewPanel'
 import ScrollToToday from './ScrollToToday'
 import { formatTime } from '../../lib/formatTime'
 import { parseScore, gameResult } from '../../lib/parseScore'
+import type { TeamRole } from '../../lib/teamAccess'
 
 // ── Compact game row for the desktop left panel ────────────────────────────────
 
@@ -131,12 +132,15 @@ export default function GamesDesktopLayout({
   teamName,
   inningsPerGame,
   firstUpcomingIdx,
+  role,
 }: {
   games: any[]
   tournamentMap: Record<string, any>
   teamName: string
   inningsPerGame: number
   firstUpcomingIdx: number
+  /** The signed-in coach's role on this team (controls which actions are offered). */
+  role: TeamRole | null
 }) {
   const [selectedGame, setSelectedGame] = useState<any>(null)
 
@@ -246,7 +250,7 @@ export default function GamesDesktopLayout({
               borderRight: '0.5px solid rgba(75,156,211,0.25)',
               padding: '0 4px',
             } : {}}>
-              <GameCard game={g} teamName={teamName} />
+              <GameCard game={g} teamName={teamName} role={role} />
             </div>
           )}
 
@@ -297,6 +301,7 @@ export default function GamesDesktopLayout({
               inningsPerGame={inningsPerGame}
               teamName={teamName}
               onDeleted={() => setSelectedGame(null)}
+              role={role}
             />
           ) : (
             <div style={{

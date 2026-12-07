@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { createClient } from '../../lib/supabase'
+import { describeChangeError } from '../../lib/teamAccess'
 import Link from 'next/link'
 import { parseRosterCsv, type ParsedPlayer } from '../../lib/parseRosterCsv'
 
@@ -61,6 +62,7 @@ export default function RosterPage() {
   const [error, setError] = useState('')
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const [reorderMode, setReorderMode] = useState(false)
   const [dragId, setDragId] = useState<string | null>(null)
   const [dragOverId, setDragOverId] = useState<string | null>(null)
@@ -263,12 +265,22 @@ export default function RosterPage() {
   }
 
   async function deletePlayer(id: string) {
-    setDeleting(true)
-    await supabase.from('players').delete().eq('id', id)
+    setDeleting(true); setDeleteError(null)
+    const { error, count } = await supabase.from('players').delete({ count: 'exact' }).eq('id', id)
+    setDeleting(false)
+    // Keep the player on screen unless the database actually removed them.
+    if (error) {
+      setDeleteError((error as any).hint === 'lineup_locked'
+        ? 'This player is in a lineup the team owner has locked, so only the owner can remove them.'
+        : describeChangeError(error, 'The removal'))
+      return
+    }
+    if (count === 0) { setDeleteError('The player wasn’t removed. Reload the page and try again.'); return }
     setPlayers(prev => prev.filter(p => p.id !== id))
     setDeleteConfirm(null)
-    setDeleting(false)
   }
+
+  function closeDeleteConfirm() { setDeleteConfirm(null); setDeleteError(null) }
 
   async function openEval(player: any) {
     setEvalPlayer(player)
@@ -978,7 +990,7 @@ export default function RosterPage() {
 
       {/* ── DELETE CONFIRM ── */}
       {deleteConfirm && (
-        <div onClick={() => setDeleteConfirm(null)} style={{
+        <div onClick={closeDeleteConfirm} style={{
           position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)',
           display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 200,
         }}>
@@ -990,8 +1002,11 @@ export default function RosterPage() {
             <div style={{ fontSize: '13px', color: `rgba(var(--fg-rgb), 0.5)`, marginBottom: '1.5rem' }}>
               This will permanently remove the player and all their lineup history. This cannot be undone.
             </div>
+            {deleteError && (
+              <div role="alert" style={{ fontSize: '13px', color: '#E87060', marginBottom: '1rem' }}>{deleteError}</div>
+            )}
             <div style={{ display: 'flex', gap: '8px' }}>
-              <button onClick={() => setDeleteConfirm(null)} style={{
+              <button onClick={closeDeleteConfirm} style={{
                 flex: 1, padding: '10px', borderRadius: '6px',
                 border: '0.5px solid var(--border-strong)', background: 'transparent',
                 color: `rgba(var(--fg-rgb), 0.6)`, fontSize: '13px', cursor: 'pointer',

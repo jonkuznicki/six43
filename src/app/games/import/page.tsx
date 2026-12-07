@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, Suspense } from 'react'
 import { createClient } from '../../../lib/supabase'
+import { canDeleteGame, canEditGames, describeChangeError, loadTeamRole, type TeamRole } from '../../../lib/teamAccess'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 
@@ -103,6 +104,7 @@ function ImportPageInner() {
 
   const [loading, setLoading]     = useState(true)
   const [season, setSeason]       = useState<any>(null)
+  const [role, setRole]           = useState<TeamRole | null>(null)
   const [tab, setTab]             = useState<Tab>(() =>
     searchParams.get('tab') === 'sync' ? 'sync' : 'gamechanger'
   )
@@ -157,7 +159,7 @@ function ImportPageInner() {
 
     let seasonQuery = supabase
       .from('seasons')
-      .select('id, name, webcal_url, timezone, team:teams(name)')
+      .select('id, team_id, name, webcal_url, timezone, team:teams(name)')
       .eq('is_active', true)
       .order('created_at', { ascending: false })
       .limit(1)
@@ -167,6 +169,7 @@ function ImportPageInner() {
     const { data: seasonData } = await seasonQuery.maybeSingle()
 
     setSeason(seasonData)
+    setRole(await loadTeamRole(supabase, (seasonData as any)?.team_id ?? teamId))
 
     if (seasonData) {
       const { data: maxGame } = await supabase
@@ -348,8 +351,10 @@ function ImportPageInner() {
   async function applyChanges() {
     if (!season) return
     setApplying(true)
+    setSyncError('')
 
-    const selected = syncChanges.filter(c => c.type !== 'skipped' && (c as any).selected)
+    const selected = syncChanges.filter(c => syncSelectable(c) && (c as any).selected)
+    const failures: string[] = []
 
     // Get current max game_number for 'new' games
     const { data: maxGame } = await supabase
@@ -363,7 +368,7 @@ function ImportPageInner() {
 
     for (const change of selected) {
       if (change.type === 'new') {
-        await supabase.from('games').insert({
+        const { error: e } = await supabase.from('games').insert({
           season_id:   season.id,
           opponent:    change.opponent,
           game_date:   change.game_date,
@@ -372,16 +377,24 @@ function ImportPageInner() {
           status:      'scheduled',
           game_number: num++,
         })
+        if (e) failures.push(`${change.opponent} (${describeChangeError(e, 'The game')})`)
       } else if (change.type === 'changed') {
-        await supabase.from('games')
+        const { error: e } = await supabase.from('games')
           .update({ game_date: change.new_date, game_time: change.new_time })
           .eq('id', change.game_id)
+        if (e) failures.push(`${change.opponent} (${describeChangeError(e, 'The change')})`)
       } else if (change.type === 'removed') {
-        await supabase.from('games').delete().eq('id', change.game_id)
+        const { error: e } = await supabase.from('games').delete().eq('id', change.game_id)
+        if (e) failures.push(`${change.opponent} (${describeChangeError(e, 'The removal')})`)
       }
     }
 
     setApplying(false)
+    if (failures.length) {
+      // Stay on the page so the coach sees what didn't apply.
+      setSyncError(`${selected.length - failures.length} of ${selected.length} changes applied. Not applied: ${failures.join('; ')}`)
+      return
+    }
     router.push('/games')
   }
 
@@ -397,14 +410,19 @@ function ImportPageInner() {
     ))
   }
 
+  // Removing a game is owner-only (the database refuses other coaches).
+  function syncSelectable(c: SyncChange) {
+    return c.type !== 'skipped' && (c.type !== 'removed' || canDeleteGame(role, null))
+  }
+
   function toggleSyncChange(i: number) {
     setSyncChanges(prev => prev.map((c, idx) =>
-      idx === i && c.type !== 'skipped' ? { ...c, selected: !(c as any).selected } : c
+      idx === i && syncSelectable(c) ? { ...c, selected: !(c as any).selected } : c
     ))
   }
 
   const selectedGcCount   = gcGames.filter(g => g.selected).length
-  const selectedSyncCount = syncChanges.filter(c => c.type !== 'skipped' && (c as any).selected).length
+  const selectedSyncCount = syncChanges.filter(c => syncSelectable(c) && (c as any).selected).length
 
   // ── Render ──────────────────────────────────────
 
@@ -418,6 +436,24 @@ function ImportPageInner() {
   const teamName   = (season?.team as any)?.name ?? ''
   const seasonName = season?.name ?? ''
   const hasWebcal  = !!season?.webcal_url
+
+  // View-only coaches can't add or change games (the database refuses them).
+  if (season && !canEditGames(role)) return (
+    <main style={{
+      minHeight: '100vh', background: 'var(--bg)', color: 'var(--fg)',
+      fontFamily: 'sans-serif', maxWidth: '480px', margin: '0 auto',
+      padding: '1.5rem 1rem 6rem',
+    }}>
+      <Link href="/games" style={{ fontSize: '13px', color: s.muted,
+        textDecoration: 'none', display: 'block', marginBottom: '1rem' }}>
+        ‹ Games
+      </Link>
+      <h1 style={{ fontSize: '22px', fontWeight: 700, marginBottom: '8px' }}>Import Schedule</h1>
+      <p style={{ fontSize: '14px', color: s.muted }}>
+        You have view-only access to {teamName || 'this team'}, so you can’t import or change its schedule.
+      </p>
+    </main>
+  )
 
   return (
     <main style={{
@@ -816,13 +852,13 @@ function ImportPageInner() {
                           borderBottom: i < syncChanges.length - 1 ? s.border : 'none',
                           opacity: isSkipped ? 0.5 : 1,
                         }}>
-                          {!isSkipped && (
+                          {syncSelectable(c) && (
                             <input type="checkbox" checked={isSelected}
                               onChange={() => toggleSyncChange(i)}
                               style={{ accentColor: s.accent, width: '16px', height: '16px',
                                 flexShrink: 0, marginTop: '2px' }} />
                           )}
-                          {isSkipped && <div style={{ width: '16px', flexShrink: 0 }} />}
+                          {!syncSelectable(c) && <div style={{ width: '16px', flexShrink: 0 }} />}
 
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
@@ -871,7 +907,7 @@ function ImportPageInner() {
                             )}
                             {c.type === 'removed' && (
                               <div style={{ fontSize: '11px', color: s.muted }}>
-                                {fmt(c.game_date)} — not in GameChanger{isSelected ? ' · will be deleted' : ' · kept (unchecked)'}
+                                {fmt(c.game_date)} — not in GameChanger{!syncSelectable(c) ? ' · only the team owner can remove games' : isSelected ? ' · will be deleted' : ' · kept (unchecked)'}
                               </div>
                             )}
                             {c.type === 'skipped' && (

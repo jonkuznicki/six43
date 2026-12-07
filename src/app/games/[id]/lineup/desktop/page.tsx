@@ -110,6 +110,7 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
   const [readOnly, setReadOnly]           = useState(false)
   const [locked, setLocked]             = useState(false)
   const [isOwner, setIsOwner]           = useState(false)
+  const [viewOnly, setViewOnly]         = useState(false)
   const [showBattingOrderModal, setShowBattingOrderModal] = useState(false)
   const [prevGameForBatting, setPrevGameForBatting] = useState<{id:string,opponent:string,game_date:string}|null>(null)
   const [restrictedSet, setRestrictedSet] = useState<Set<string>>(new Set())
@@ -199,6 +200,7 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
     // Owner / view-only / locked (shared with mobile; the database enforces the same rules)
     const access = await loadLineupAccess(supabase, gameData)
     setIsOwner(access.isOwner)
+    setViewOnly(access.viewOnly)
     setLocked(access.locked)
     if (access.readOnly) setReadOnly(true)
 
@@ -1262,6 +1264,7 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
             teamName={game?.season?.team?.name ?? 'Us'}
             opponent={game?.opponent ?? 'Opponent'}
             location={game?.location ?? null}
+            readOnly={viewOnly}
             onSaved={newNotes => {
                       notesRawRef.current = newNotes
                       setGame((g: any) => g ? { ...g, notes: newNotes } : g)

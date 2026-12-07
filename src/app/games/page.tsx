@@ -5,6 +5,7 @@ import Link from 'next/link'
 import TeamSelect from './TeamSelect'
 import GamesDesktopLayout from './GamesDesktopLayout'
 import SyncPanel from './SyncPanel'
+import { canEditGames, loadTeamRole } from '../../lib/teamAccess'
 
 export const dynamic = 'force-dynamic'
 
@@ -39,6 +40,10 @@ export default async function GamesPage({
         : teams[0]?.id ?? null
 
   const selectedTeam = teams.find(t => t.id === selectedTeamId) ?? null
+
+  // What this coach may change on the selected team (the database enforces the same rules).
+  const role = await loadTeamRole(supabase, selectedTeamId)
+  const canEdit = canEditGames(role)
 
   const { data: season } = selectedTeamId ? await supabase
     .from('seasons')
@@ -214,8 +219,18 @@ export default async function GamesPage({
             </div>
           )}
 
+          {season && !canEdit && (
+            <div style={{
+              fontSize: '12px', color: `rgba(var(--fg-rgb), 0.55)`, background: 'var(--bg-card)',
+              border: '0.5px solid var(--border)', borderRadius: '8px',
+              padding: '10px 12px', marginBottom: '0.75rem',
+            }}>
+              View only — you can see {selectedTeam?.name ?? 'this team'}’s games and lineups, but not change them.
+            </div>
+          )}
+
           {/* Buttons — sticky below app header */}
-          {season && (
+          {season && canEdit && (
             <div id="games-sticky-bar" style={{
               position: 'sticky', top: 'var(--sticky-content-top)', zIndex: 30,
               background: 'var(--nav-bg)',
@@ -254,7 +269,7 @@ export default async function GamesPage({
                 </Link>
                 {(season as any).webcal_url ? (
                   <div style={{ flex: 1, marginTop: '-6px' }}>
-                    <SyncPanel seasonId={season.id} teamId={selectedTeamId} />
+                    <SyncPanel seasonId={season.id} teamId={selectedTeamId} canDeleteGames={role === 'owner'} />
                   </div>
                 ) : (
                   <Link href={`/games/import${selectedTeamId ? `?teamId=${selectedTeamId}` : ''}`} style={{ textDecoration: 'none', flex: 1 }}>
@@ -277,6 +292,7 @@ export default async function GamesPage({
               teamName={teamName}
               inningsPerGame={season?.innings_per_game ?? 6}
               firstUpcomingIdx={firstUpcomingIdx}
+              role={role}
             />
           )}
         </>

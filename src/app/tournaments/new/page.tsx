@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { createClient } from '../../../lib/supabase'
+import { describeChangeError } from '../../../lib/teamAccess'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 
@@ -100,7 +101,7 @@ export default function NewTournamentPage() {
       .single()
 
     if (tErr || !tournament) {
-      setError(tErr?.message ?? 'Failed to create tournament.')
+      setError(tErr ? describeChangeError(tErr, 'The tournament') : 'Failed to create tournament.')
       setSaving(false)
       return
     }
@@ -118,7 +119,13 @@ export default function NewTournamentPage() {
         innings_played: season.innings_per_game ?? 6,
       }))
       const { error: gErr } = await supabase.from('games').insert(rows)
-      if (gErr) { setError(gErr.message); setSaving(false); return }
+      if (gErr) {
+        // Don't leave an empty tournament behind when its games were refused.
+        await supabase.from('tournaments').delete().eq('id', tournament.id)
+        setError(describeChangeError(gErr, 'The tournament'))
+        setSaving(false)
+        return
+      }
     }
 
     router.refresh()

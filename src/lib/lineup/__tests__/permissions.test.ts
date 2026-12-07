@@ -16,22 +16,22 @@ const game = (locked: boolean) => ({ locked, season: { team_id: 'team-1', team: 
 
 describe('loadLineupAccess (same rules as the database, migration 094)', () => {
   it('team creator: owner, can edit even when locked', async () => {
-    expect(await loadLineupAccess(client('creator', null), game(true))).toEqual({ isOwner: true, readOnly: false, locked: true })
+    expect(await loadLineupAccess(client('creator', null), game(true))).toEqual({ isOwner: true, readOnly: false, locked: true, viewOnly: false })
   })
   it('member with role owner: owner', async () => {
-    expect(await loadLineupAccess(client('u', { role: 'owner', read_only: false }), game(true))).toEqual({ isOwner: true, readOnly: false, locked: true })
+    expect(await loadLineupAccess(client('u', { role: 'owner', read_only: false }), game(true))).toEqual({ isOwner: true, readOnly: false, locked: true, viewOnly: false })
   })
   it('editor: can edit an unlocked lineup, not a locked one', async () => {
-    expect(await loadLineupAccess(client('u', { role: 'coach', read_only: false }), game(false))).toEqual({ isOwner: false, readOnly: false, locked: false })
-    expect(await loadLineupAccess(client('u', { role: 'coach', read_only: false }), game(true))).toEqual({ isOwner: false, readOnly: true, locked: true })
+    expect(await loadLineupAccess(client('u', { role: 'coach', read_only: false }), game(false))).toEqual({ isOwner: false, readOnly: false, locked: false, viewOnly: false })
+    expect(await loadLineupAccess(client('u', { role: 'coach', read_only: false }), game(true))).toEqual({ isOwner: false, readOnly: true, locked: true, viewOnly: false })
   })
   it('view-only coach: never edits', async () => {
-    expect((await loadLineupAccess(client('u', { role: 'coach', read_only: true }), game(false))).readOnly).toBe(true)
+    expect(await loadLineupAccess(client('u', { role: 'coach', read_only: true }), game(false))).toEqual({ isOwner: false, readOnly: true, locked: false, viewOnly: true })
   })
   it('badge text matches desktop', () => {
-    expect(accessBadge({ isOwner: false, readOnly: true, locked: true })).toBe('🔒 LOCKED')
-    expect(accessBadge({ isOwner: false, readOnly: true, locked: false })).toBe('VIEW ONLY')
-    expect(accessBadge({ isOwner: true, readOnly: false, locked: true })).toBeNull()
+    expect(accessBadge({ isOwner: false, readOnly: true, locked: true, viewOnly: false })).toBe('🔒 LOCKED')
+    expect(accessBadge({ isOwner: false, readOnly: true, locked: false, viewOnly: true })).toBe('VIEW ONLY')
+    expect(accessBadge({ isOwner: true, readOnly: false, locked: true, viewOnly: false })).toBeNull()
   })
 })
 

@@ -3,10 +3,13 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '../../../lib/supabase'
+import { describeChangeError } from '../../../lib/teamAccess'
 
 const LOCATIONS = ['Home', 'Away', 'Neutral']
 
-export default function GameEditButton({ game }: { game: any }) {
+/** Callers render this only for coaches who may edit the game; `canDelete`
+ *  additionally offers Delete (owners, or editors on a placeholder game). */
+export default function GameEditButton({ game, canDelete = true }: { game: any; canDelete?: boolean }) {
   const supabase = createClient()
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -29,7 +32,7 @@ export default function GameEditButton({ game }: { game: any }) {
     if (isNaN(inn) || inn < 1 || inn > 9) { setError('Innings must be 1–9.'); return }
 
     setSaving(true); setError('')
-    await supabase.from('games').update({
+    const { error: saveErr } = await supabase.from('games').update({
       opponent:      form.opponent.trim(),
       game_date:     form.game_date,
       game_time:     form.game_time || null,
@@ -38,14 +41,15 @@ export default function GameEditButton({ game }: { game: any }) {
     }).eq('id', game.id)
 
     setSaving(false)
+    if (saveErr) { setError(describeChangeError(saveErr, 'The game')); return }
     setOpen(false)
     router.refresh()
   }
 
   async function deleteGame() {
-    setDeleting(true)
-    const { error } = await supabase.from('games').delete().eq('id', game.id)
-    if (error) { setDeleting(false); return }
+    setDeleting(true); setError('')
+    const { error: delErr } = await supabase.from('games').delete().eq('id', game.id)
+    if (delErr) { setDeleting(false); setConfirmDelete(false); setError(describeChangeError(delErr, 'The game')); return }
     router.push('/games')
   }
 
@@ -118,7 +122,7 @@ export default function GameEditButton({ game }: { game: any }) {
         </div>
 
         {/* Delete */}
-        {!confirmDelete ? (
+        {!canDelete ? null : !confirmDelete ? (
           <button onClick={() => setConfirmDelete(true)} style={{
             width: '100%', marginTop: '12px', padding: '10px',
             background: 'transparent', border: 'none',

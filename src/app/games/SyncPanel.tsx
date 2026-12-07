@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { createClient } from '../../lib/supabase'
+import { describeChangeError } from '../../lib/teamAccess'
 
 type SyncChange =
   | { type: 'new';     opponent: string; game_date: string; game_time: string | null; selected: boolean }
@@ -20,7 +21,9 @@ function fmtTime(t: string | null) {
   return `${h % 12 || 12}:${String(m).padStart(2, '0')}${ampm}`
 }
 
-export default function SyncPanel({ seasonId, teamId }: { seasonId: string; teamId: string | null }) {
+/** Rendered only for coaches who can edit games. Removing a game is owner-only
+ *  (the database refuses others), so other coaches see removals but can't select them. */
+export default function SyncPanel({ seasonId, teamId, canDeleteGames }: { seasonId: string; teamId: string | null; canDeleteGames: boolean }) {
   const supabase = createClient()
   const [open, setOpen]       = useState(false)
   const [checking, setChecking] = useState(false)
@@ -29,6 +32,7 @@ export default function SyncPanel({ seasonId, teamId }: { seasonId: string; team
   const [error, setError]     = useState('')
   const [applying, setApplying] = useState(false)
   const [applied, setApplied] = useState(false)
+  const [applyError, setApplyError] = useState('')
 
   async function check() {
     setOpen(true)
@@ -47,20 +51,26 @@ export default function SyncPanel({ seasonId, teamId }: { seasonId: string; team
       return
     }
     const { changes: raw } = await res.json()
-    setChanges((raw as SyncChange[]).map(c => ({ ...c, selected: c.type !== 'skipped' } as SyncChange)))
+    setChanges((raw as SyncChange[]).map(c => ({ ...c, selected: selectable(c) } as SyncChange)))
     setDone(true)
     setChecking(false)
   }
 
+  function selectable(c: SyncChange) {
+    return c.type !== 'skipped' && (c.type !== 'removed' || canDeleteGames)
+  }
+
   function toggle(i: number) {
     setChanges(prev => prev.map((c, idx) =>
-      idx === i && c.type !== 'skipped' ? { ...c, selected: !(c as any).selected } : c
+      idx === i && selectable(c) ? { ...c, selected: !(c as any).selected } : c
     ))
   }
 
   async function apply() {
     setApplying(true)
-    const selected = changes.filter(c => c.type !== 'skipped' && (c as any).selected)
+    setApplyError('')
+    const selected = changes.filter(c => selectable(c) && (c as any).selected)
+    const failures: { opponent: string; message: string }[] = []
 
     let num = 1
     try {
@@ -78,23 +88,33 @@ export default function SyncPanel({ seasonId, teamId }: { seasonId: string; team
           location: 'Home', status: 'scheduled',
         }
         try { row.game_number = num++ } catch { /* ignore */ }
-        await supabase.from('games').insert(row)
+        const { error: e } = await supabase.from('games').insert(row)
+        if (e) failures.push({ opponent: c.opponent, message: describeChangeError(e, 'The game') })
       } else if (c.type === 'changed') {
-        await supabase.from('games')
+        const { error: e } = await supabase.from('games')
           .update({ game_date: c.new_date, game_time: c.new_time })
           .eq('id', c.game_id)
+        if (e) failures.push({ opponent: c.opponent, message: describeChangeError(e, 'The change') })
       } else if (c.type === 'removed') {
-        await supabase.from('games').delete().eq('id', c.game_id)
+        const { error: e } = await supabase.from('games').delete().eq('id', c.game_id)
+        if (e) failures.push({ opponent: c.opponent, message: describeChangeError(e, 'The removal') })
       }
     }
 
     setApplied(true)
     setApplying(false)
+    if (failures.length) {
+      // Keep the panel open so the coach sees what didn't apply.
+      const ok = selected.length - failures.length
+      setApplyError(`${ok} of ${selected.length} change${selected.length !== 1 ? 's' : ''} applied. Not applied: ` +
+        failures.map(f => `${f.opponent} (${f.message})`).join('; '))
+      return
+    }
     // Refresh the page to show updated games
     window.location.reload()
   }
 
-  const selectableCount = changes.filter(c => c.type !== 'skipped' && (c as any).selected).length
+  const selectableCount = changes.filter(c => selectable(c) && (c as any).selected).length
   const totalChanges    = changes.filter(c => c.type !== 'skipped').length
 
   const chipStyle = (type: string): React.CSSProperties => {
@@ -169,7 +189,7 @@ export default function SyncPanel({ seasonId, teamId }: { seasonId: string; team
                     borderTop: '0.5px solid var(--border)',
                     opacity: isSkipped ? 0.45 : 1,
                   }}>
-                    {!isSkipped ? (
+                    {selectable(c) ? (
                       <input type="checkbox" checked={isSelected} onChange={() => toggle(i)}
                         style={{ accentColor: 'var(--accent)', width: '15px', height: '15px',
                           flexShrink: 0, marginTop: '3px' }} />
@@ -201,7 +221,9 @@ export default function SyncPanel({ seasonId, teamId }: { seasonId: string; team
                       )}
                       {c.type === 'removed' && (
                         <div style={{ fontSize: '11px', color: `rgba(var(--fg-rgb), 0.5)` }}>
-                          {fmt(c.game_date)} — will be deleted
+                          {canDeleteGames
+                            ? <>{fmt(c.game_date)} — will be deleted</>
+                            : <>{fmt(c.game_date)} — only the team owner can remove games</>}
                         </div>
                       )}
                       {c.type === 'skipped' && (
@@ -214,6 +236,14 @@ export default function SyncPanel({ seasonId, teamId }: { seasonId: string; team
                 )
               })}
 
+              {applyError && (
+                <div role="alert" style={{ padding: '10px 14px', borderTop: '0.5px solid var(--border)', fontSize: '12px', color: '#E87060' }}>
+                  {applyError}{' '}
+                  <button onClick={() => window.location.reload()} style={{
+                    border: 'none', background: 'transparent', color: 'var(--accent)', cursor: 'pointer', fontSize: '12px', padding: 0,
+                  }}>Reload games</button>
+                </div>
+              )}
               <div style={{ padding: '12px 14px', borderTop: '0.5px solid var(--border)', display: 'flex', gap: '8px' }}>
                 {selectableCount > 0 && (
                   <button onClick={apply} disabled={applying} style={{

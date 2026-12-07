@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '../../../lib/supabase'
+import { describeChangeError } from '../../../lib/teamAccess'
 
 export default function DeleteTournamentButton({ tournamentId }: { tournamentId: string }) {
   const supabase = createClient()
@@ -19,7 +20,7 @@ export default function DeleteTournamentButton({ tournamentId }: { tournamentId:
       .delete()
       .eq('id', tournamentId)
     if (err) {
-      setError(err.message)
+      setError(describeChangeError(err, 'The tournament'))
       setDeleting(false)
       return
     }

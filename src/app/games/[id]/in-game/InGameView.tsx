@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { createClient } from '../../../../lib/supabase'
+import { describeChangeError } from '../../../../lib/teamAccess'
 import { useRouter } from 'next/navigation'
 import FieldView from '../lineup/desktop/FieldView'
 
@@ -77,8 +78,10 @@ export default function InGameView({
   async function toggleLocation() {
     if (locked) return
     const next = gameLocation === 'Home' ? 'Away' : 'Home'
+    const prev = gameLocation
     setGameLocation(next)
-    await supabase.from('games').update({ location: next }).eq('id', game.id)
+    const { error } = await supabase.from('games').update({ location: next }).eq('id', game.id)
+    if (error) { setGameLocation(prev); setPositionSaveError(describeChangeError(error, 'Home/away')) }
   }
 
   // ── Inning & batting order ─────────────────────────────────────────────────
@@ -193,7 +196,8 @@ export default function InGameView({
     saveTimer.current = setTimeout(async () => {
       const newNotes = writeBoxScores(notesRawRef.current, nextUs, nextThem)
       notesRawRef.current = newNotes
-      await supabase.from('games').update({ notes: newNotes }).eq('id', game.id)
+      const { error } = await supabase.from('games').update({ notes: newNotes }).eq('id', game.id)
+      if (error) setPositionSaveError(describeChangeError(error, 'The score'))
     }, 800)
   }
 
@@ -213,10 +217,12 @@ export default function InGameView({
   // ── Game end ──────────────────────────────────────────────────────────────
   async function endGame() {
     setSavingStatus(true)
+    const prevStatus = status
     setStatus('final')
-    await supabase.from('games').update({ status: 'final' }).eq('id', game.id)
+    const { error } = await supabase.from('games').update({ status: 'final' }).eq('id', game.id)
     setSavingStatus(false)
     setShowEndConfirm(false)
+    if (error) { setStatus(prevStatus); setPositionSaveError(describeChangeError(error, 'Ending the game')); return }
     router.push(`/games/${game.id}/lineup/desktop`)
   }
 
