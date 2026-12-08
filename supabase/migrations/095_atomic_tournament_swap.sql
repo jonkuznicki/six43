@@ -18,8 +18,13 @@
 -- privileges (SECURITY INVOKER), so the existing RLS policies and the 094
 -- triggers apply exactly as they do to the individual requests.
 --
+-- Lineup rows are not MOVED: from 094 a lineup row can never change game. The
+-- placeholder's rows are deleted (checked against the placeholder) and
+-- re-created on the real game with the same ids and values (checked against
+-- the real game). No table references lineup_slots.id, so ids can be reused.
+--
 -- Kept separate from 094 so 094 can be rolled back on its own without breaking
--- the app's swap.
+-- the app's swap; it works the same with or without 094.
 -- ============================================================
 
 CREATE OR REPLACE FUNCTION public.swap_tournament_placeholder(
@@ -32,9 +37,10 @@ LANGUAGE plpgsql SECURITY INVOKER
 SET search_path = public
 AS $$
 DECLARE
-  ph record;
-  rg record;
-  n  bigint;
+  ph    record;
+  rg    record;
+  n     bigint;
+  slots public.lineup_slots[];
 BEGIN
   IF p_placeholder_id IS NULL OR p_real_game_id IS NULL OR p_placeholder_id = p_real_game_id THEN
     RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Choose a placeholder and a different real game.';
@@ -62,11 +68,21 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'You don''t have permission to change this game.';
   END IF;
 
-  -- 2. Clear the real game's auto-created lineup rows so the move can't conflict
+  -- 2. Clear the real game's auto-created lineup rows
   DELETE FROM lineup_slots WHERE game_id = p_real_game_id;
 
-  -- 3. Move everything attached to the placeholder onto the real game
-  UPDATE lineup_slots        SET game_id = p_real_game_id WHERE game_id = p_placeholder_id;
+  -- 3. Re-create the placeholder's lineup on the real game (same ids and
+  --    values), then move its pitcher plans and extra pitchers
+  SELECT COALESCE(array_agg(ls), '{}') INTO slots FROM lineup_slots ls WHERE ls.game_id = p_placeholder_id;
+  DELETE FROM lineup_slots WHERE game_id = p_placeholder_id;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  IF n <> cardinality(slots) THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Some of the placeholder''s lineup couldn''t be moved, so nothing was changed.';
+  END IF;
+  INSERT INTO lineup_slots
+    SELECT (jsonb_populate_record(NULL::public.lineup_slots, to_jsonb(s) || jsonb_build_object('game_id', p_real_game_id))).*
+    FROM unnest(slots) AS s;
+
   UPDATE pitcher_plans       SET game_id = p_real_game_id WHERE game_id = p_placeholder_id;
   UPDATE game_extra_pitchers SET game_id = p_real_game_id WHERE game_id = p_placeholder_id;
 

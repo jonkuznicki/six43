@@ -219,19 +219,26 @@ describe('existing protections and workflows are unchanged', () => {
     expect((await slots())[0].inning_positions).toEqual(START)
   })
 
-  it('an editor can complete the tournament placeholder swap (same steps as /api/tournaments/swap)', async () => {
+  it('an editor can complete the tournament placeholder swap (/api/tournaments/swap → 095)', async () => {
     const placeholder = await newGame({ is_placeholder: true })
     const real = await newGame()
     await svc().from('lineup_slots').insert({ game_id: placeholder, player_id: team.playerIds[0], inning_positions: ['P', null, null] })
     await svc().from('lineup_slots').insert({ game_id: real, player_id: team.playerIds[1] })
-    const c = editor.client
-    expect((await c.from('games').update({ notes: '{}' }).eq('id', real)).error).toBeNull()
-    expect((await c.from('lineup_slots').delete().eq('game_id', real)).error).toBeNull()
-    expect((await c.from('lineup_slots').update({ game_id: real }).eq('game_id', placeholder)).error).toBeNull()
-    expect((await c.from('games').delete().eq('id', placeholder)).error).toBeNull()
+    const { error } = await editor.client.rpc('swap_tournament_placeholder', { p_placeholder_id: placeholder, p_real_game_id: real, p_notes: '{}' })
+    expect(error).toBeNull()
     expect(await game(placeholder)).toBeNull()
     expect((await slots(real)).map(s => s.inning_positions[0])).toEqual(['P'])
     await svc().from('games').delete().eq('id', real)
+  })
+
+  it("the pre-095 swap's step of moving lineup rows (game_id update) is refused, so the old route must not run against 094", async () => {
+    const placeholder = await newGame({ is_placeholder: true })
+    const real = await newGame()
+    await svc().from('lineup_slots').insert({ game_id: placeholder, player_id: team.playerIds[0] })
+    const { error } = await editor.client.from('lineup_slots').update({ game_id: real }).eq('game_id', placeholder)
+    expect(error?.code).toBe('42501')
+    expect((await slots(placeholder)).length).toBe(1)
+    await svc().from('games').delete().in('id', [placeholder, real])
   })
 
   it('service-role maintenance is unaffected (e.g. account deletion cascades)', async () => {

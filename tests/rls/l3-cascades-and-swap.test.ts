@@ -7,6 +7,11 @@
  * team that had games. The fix lets cascaded rows go only when the cascade was
  * started by an authorised delete; these tests also prove the exception can't
  * be used for a direct delete.
+ *
+ * Also the re-parenting bypasses found in the 094 dress-rehearsal review:
+ * (A) marking a locked game as a placeholder so an editor may delete it,
+ * (B) moving a game, or (C) a season, into a team the coach owns, and moving
+ * lineup rows between games. Rows keep their original parent.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { anonClient, createUser, deleteUsers, serviceClient, type TestUser } from './helpers'
@@ -173,6 +178,105 @@ describe('cascade exception is not a bypass', () => {
   })
 })
 
+// ── rows keep their original parent ──────────────────────────────────────────
+describe('no re-parenting around 094 (bypasses A, B, C and lineup moves)', () => {
+  let w: World, editorOwn: World, viewerOwn: World, ownerSecond: World
+  beforeAll(async () => {
+    w = await buildWorld(owner, 'parent', staff())
+    editorOwn = await buildWorld(editor, 'editor-own')     // a team the editor owns
+    viewerOwn = await buildWorld(viewer, 'viewer-own')     // a team the view-only coach owns
+    ownerSecond = await buildWorld(owner, 'owner-second')  // the owner's other team
+  })
+  afterAll(async () => {
+    for (const x of [w, editorOwn, viewerOwn, ownerSecond]) await svc().from('teams').delete().eq('id', x.teamId)
+  })
+  const untouched = async () => {
+    const g = (await svc().from('games').select('season_id, locked, is_placeholder').eq('id', w.lockedGame).single()).data
+    expect(g).toEqual({ season_id: w.seasonId, locked: true, is_placeholder: false })
+    expect(await count('lineup_slots', 'game_id', w.lockedGame)).toBe(2)
+    expect((await svc().from('seasons').select('team_id').eq('id', w.seasonId).single()).data).toEqual({ team_id: w.teamId })
+  }
+  const noRows = async (q: PromiseLike<{ error: any; count: number | null }>) => {
+    const { error, count: n } = await q
+    expect(error).toBeNull(); expect(n).toBe(0)
+  }
+
+  it('A: only the owner marks a game as a placeholder; editors cannot delete a locked placeholder', async () => {
+    denied((await editor.client.from('games').update({ is_placeholder: true }).eq('id', w.lockedGame)).error)
+    denied((await editor.client.from('games').delete().eq('id', w.lockedGame)).error)
+    denied((await editor.client.from('games').update({ is_placeholder: true }).eq('id', w.unlockedGame)).error)
+    denied((await editor.client.from('games').update({ is_placeholder: false }).eq('id', w.placeholder)).error)
+    denied((await viewer.client.from('games').update({ is_placeholder: true }).eq('id', w.unlockedGame)).error)
+    denied((await forged.client.from('games').update({ is_placeholder: true }).eq('id', w.unlockedGame)).error)
+    await noRows(outsider.client.from('games').update({ is_placeholder: true }, { count: 'exact' }).eq('id', w.lockedGame))
+    // A placeholder the owner has locked can't be deleted by an editor.
+    await svc().from('games').update({ locked: true }).eq('id', w.placeholder)
+    denied((await editor.client.from('games').delete().eq('id', w.placeholder)).error)
+    await svc().from('games').update({ locked: false }).eq('id', w.placeholder)
+    // The owner may change it (and change it back).
+    expect((await owner.client.from('games').update({ is_placeholder: true }).eq('id', w.unlockedGame)).error).toBeNull()
+    expect((await owner.client.from('games').update({ is_placeholder: false }).eq('id', w.unlockedGame)).error).toBeNull()
+    await untouched()
+  })
+
+  it('B: nobody signed in moves a game to another season (not even the owner); service role can', async () => {
+    denied((await editor.client.from('games').update({ season_id: editorOwn.seasonId }).eq('id', w.lockedGame)).error)
+    denied((await editor.client.from('games').update({ season_id: editorOwn.seasonId }).eq('id', w.unlockedGame)).error)
+    denied((await viewer.client.from('games').update({ season_id: viewerOwn.seasonId }).eq('id', w.unlockedGame)).error)
+    denied((await owner.client.from('games').update({ season_id: ownerSecond.seasonId }).eq('id', w.unlockedGame)).error)
+    await noRows(outsider.client.from('games').update({ season_id: editorOwn.seasonId }, { count: 'exact' }).eq('id', w.lockedGame))
+    expect((await svc().from('games').update({ season_id: ownerSecond.seasonId }).eq('id', w.unlockedGame)).error).toBeNull()
+    expect((await svc().from('games').update({ season_id: w.seasonId }).eq('id', w.unlockedGame)).error).toBeNull()
+    await untouched()
+  })
+
+  it('C: nobody signed in moves a season to another team; other season edits still work', async () => {
+    denied((await editor.client.from('seasons').update({ team_id: editorOwn.teamId }).eq('id', w.seasonId)).error)
+    denied((await viewer.client.from('seasons').update({ team_id: viewerOwn.teamId }).eq('id', w.seasonId)).error)
+    denied((await owner.client.from('seasons').update({ team_id: ownerSecond.teamId }).eq('id', w.seasonId)).error)
+    await noRows(outsider.client.from('seasons').update({ team_id: editorOwn.teamId }, { count: 'exact' }).eq('id', w.seasonId))
+    denied((await editor.client.from('seasons').delete().eq('id', w.seasonId)).error)
+    expect((await editor.client.from('seasons').update({ name: 'L3-parent renamed' }).eq('id', w.seasonId)).error).toBeNull()
+    expect((await svc().from('seasons').update({ team_id: ownerSecond.teamId }).eq('id', w.seasonId)).error).toBeNull()
+    expect((await svc().from('seasons').update({ team_id: w.teamId }).eq('id', w.seasonId)).error).toBeNull()
+    await untouched()
+  })
+
+  it('lineup rows never move to another game: same team, locked, cross-team, any role', async () => {
+    const slot = async (g: string) => (await svc().from('lineup_slots').select('id').eq('game_id', g).limit(1).single()).data!.id as string
+    const unlockedSlot = await slot(w.unlockedGame), lockedSlot = await slot(w.lockedGame)
+    const move = (u: TestUser, id: string, to: string) => u.client.from('lineup_slots').update({ game_id: to }).eq('id', id)
+    denied((await move(editor, unlockedSlot, w.placeholder)).error)          // same team, both unlocked
+    denied((await move(editor, lockedSlot, w.placeholder)).error)            // out of a locked game
+    denied((await move(editor, unlockedSlot, w.lockedGame)).error)           // into a locked game
+    denied((await move(editor, lockedSlot, editorOwn.placeholder)).error)    // cross-team, into the editor's own team
+    denied((await move(editor, unlockedSlot, editorOwn.placeholder)).error)
+    denied((await move(viewer, unlockedSlot, viewerOwn.placeholder)).error)
+    denied((await move(owner, unlockedSlot, w.placeholder)).error)           // owners too
+    denied((await move(owner, lockedSlot, ownerSecond.placeholder)).error)
+    await noRows(outsider.client.from('lineup_slots').update({ game_id: editorOwn.placeholder }, { count: 'exact' }).eq('id', lockedSlot))
+    expect(await count('lineup_slots', 'game_id', w.unlockedGame)).toBe(2)
+    // Service role can still move a row (maintenance).
+    expect((await svc().from('lineup_slots').update({ game_id: w.placeholder }).eq('id', unlockedSlot)).error).toBeNull()
+    expect((await svc().from('lineup_slots').update({ game_id: w.unlockedGame }).eq('id', unlockedSlot)).error).toBeNull()
+    // Ordinary lineup edits are unaffected.
+    expect((await editor.client.from('lineup_slots').update({ pitch_count: 30 }).eq('id', lockedSlot)).error).toBeNull()
+    expect((await editor.client.from('lineup_slots').update({ inning_positions: ['1B'] }).eq('id', unlockedSlot)).error).toBeNull()
+    await untouched()
+  })
+
+  it('legitimate writes still work: create games and placeholders, edit, delete an unlocked placeholder', async () => {
+    const g = await one(editor.client.from('games').insert({ season_id: w.seasonId, opponent: 'New', game_date: '2026-08-01' }).select('id').single(), 'editor game')
+    expect((await editor.client.from('games').update({ opponent: 'Renamed', notes: 'x' }).eq('id', g.id)).error).toBeNull()
+    expect((await editor.client.from('games').update({ notes: 'on a locked game' }).eq('id', w.lockedGame)).error).toBeNull()
+    const ph = await one(editor.client.from('games').insert({ season_id: w.seasonId, tournament_id: w.tournamentId, opponent: 'Pool Play 9', game_date: '2026-06-01', is_placeholder: true }).select('id').single(), 'editor placeholder')
+    expect((await editor.client.from('games').delete().eq('id', ph.id)).error).toBeNull()
+    denied((await editor.client.from('games').delete().eq('id', g.id)).error)
+    expect((await owner.client.from('games').delete().eq('id', g.id)).error).toBeNull()
+    expect(await exists('games', g.id)).toBe(false)
+  })
+})
+
 // ── players ──────────────────────────────────────────────────────────────────
 describe('player deletion (cascades to lineup rows)', () => {
   it('the owner can delete a player who is in a locked lineup', async () => {
@@ -255,6 +359,7 @@ describe('tournament swap is atomic', () => {
     await svc().from('pitcher_plans').delete().eq('game_id', w.unlockedGame)
     await svc().from('game_extra_pitchers').delete().eq('game_id', w.unlockedGame)
     await placeholderWithLineup(w)
+    const phSlotIds = ((await svc().from('lineup_slots').select('id').eq('game_id', w.placeholder).order('id')).data ?? []).map(r => r.id)
     const { data, error } = await swap(editor, w.placeholder, w.unlockedGame)
     expect(error).toBeNull(); expect(data).toBe(w.unlockedGame)
     expect(await exists('games', w.placeholder)).toBe(false)
@@ -262,6 +367,9 @@ describe('tournament swap is atomic', () => {
     expect(real).toEqual({ tournament_id: w.tournamentId, notes: '{"merged":true}' })
     const realSlots = (await svc().from('lineup_slots').select('inning_positions').eq('game_id', w.unlockedGame)).data!
     expect(realSlots.map(r => r.inning_positions)).toEqual([['SS'], ['SS']])
+    // Re-created, not moved: same ids, now on the real game.
+    const realIds = ((await svc().from('lineup_slots').select('id').eq('game_id', w.unlockedGame).order('id')).data ?? []).map(r => r.id)
+    expect(realIds).toEqual(phSlotIds)
     expect(await count('pitcher_plans', 'game_id', w.unlockedGame)).toBe(1)
     expect(await count('game_extra_pitchers', 'game_id', w.unlockedGame)).toBe(1)
     await svc().from('teams').delete().eq('id', w.teamId)
@@ -273,6 +381,21 @@ describe('tournament swap is atomic', () => {
     const before = await snapshot(w, w.lockedGame)
     denied((await swap(editor, w.placeholder, w.lockedGame)).error)
     expect(await snapshot(w, w.lockedGame)).toEqual(before)
+    await svc().from('teams').delete().eq('id', w.teamId)
+  })
+
+  it('the owner can swap into a locked game; an editor cannot swap a placeholder the owner locked', async () => {
+    const w = await buildWorld(owner, 'swap-owner', staff())
+    await svc().from('pitcher_plans').delete().eq('game_id', w.lockedGame)
+    await svc().from('game_extra_pitchers').delete().eq('game_id', w.lockedGame)
+    await placeholderWithLineup(w)
+    await svc().from('games').update({ locked: true }).eq('id', w.placeholder)
+    const before = await snapshot(w, w.unlockedGame)
+    denied((await swap(editor, w.placeholder, w.unlockedGame)).error)
+    expect(await snapshot(w, w.unlockedGame)).toEqual(before)
+    expect((await swap(owner, w.placeholder, w.lockedGame)).error).toBeNull()
+    expect(await exists('games', w.placeholder)).toBe(false)
+    expect(await count('lineup_slots', 'game_id', w.lockedGame)).toBe(2)
     await svc().from('teams').delete().eq('id', w.teamId)
   })
 

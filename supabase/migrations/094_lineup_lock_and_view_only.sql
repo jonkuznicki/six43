@@ -5,16 +5,18 @@
 -- honoured by hiding controls in the desktop builder. The database let every
 -- accepted team member write games and lineup_slots from any screen.
 --
--- Rules enforced here (approved 2026-12-02, season rule 2026-12-07):
+-- Rules enforced here (approved 2026-12-02, season rule 2026-12-07,
+-- fixed parents 2026-12-08):
 --   owner   = the team's creator, or an accepted member with role 'owner'
 --   editor  = an accepted member who is not view-only
 --   viewer  = an accepted member marked read_only
 --
 --   games         viewer: no writes.
 --                 editor: create and edit games, except that only the owner
---                         may lock/unlock (games.locked) or delete a game.
---                         Editors may delete tournament PLACEHOLDER games,
---                         which the tournament swap flow removes.
+--                         may lock/unlock (games.locked), mark a game as a
+--                         placeholder (games.is_placeholder) or delete a
+--                         game. Editors may delete UNLOCKED tournament
+--                         PLACEHOLDER games, which the tournament swap removes.
 --   lineup_slots  viewer: no writes.
 --                 editor: full edits while the game is unlocked. On a LOCKED
 --                         game an editor may change pitch_count only — any
@@ -24,6 +26,15 @@
 --                 owner:  everything, locked or not.
 --   seasons       only the owner may DELETE a season (it removes every game
 --                 and lineup in it). Other season writes are unchanged.
+--
+-- Fixed parents. For every signed-in user (owners included) a row keeps the
+-- parent it was created under: games.season_id, seasons.team_id and
+-- lineup_slots.game_id cannot be changed. Otherwise a coach could move a
+-- locked game or a whole season into a team they own and delete it there,
+-- or move a lineup row out of a locked game. Every rule above is therefore
+-- evaluated against the row's ORIGINAL parent. The app never moves these
+-- rows; the tournament swap (095) re-creates the placeholder's lineup rows
+-- on the real game instead of moving them.
 --
 -- Memberships only count when they were issued by the team's creator
 -- (owner_user_id = teams.user_id), so membership rows altered through the
@@ -111,8 +122,15 @@ BEGIN
     END IF;
   END IF;
 
+  -- A game never changes season (or, through it, team): authorization below is
+  -- always evaluated against the game's ORIGINAL season.
+  IF TG_OP = 'UPDATE' AND NEW.season_id IS DISTINCT FROM OLD.season_id THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', HINT = 'parent_fixed',
+      MESSAGE = 'A game can''t be moved to another season.';
+  END IF;
+
   IF TG_OP IN ('UPDATE', 'DELETE') THEN r_old := public.team_access_role(public.season_team_id(OLD.season_id)); END IF;
-  IF TG_OP IN ('INSERT', 'UPDATE') THEN r_new := public.team_access_role(public.season_team_id(NEW.season_id)); END IF;
+  IF TG_OP = 'INSERT' THEN r_new := public.team_access_role(public.season_team_id(NEW.season_id)); END IF;
 
   IF TG_OP = 'INSERT' THEN
     IF r_new IS NULL OR r_new = 'viewer' THEN
@@ -127,7 +145,7 @@ BEGIN
   END IF;
 
   IF TG_OP = 'UPDATE' THEN
-    IF r_old IS NULL OR r_old = 'viewer' OR r_new IS NULL OR r_new = 'viewer' THEN
+    IF r_old IS NULL OR r_old = 'viewer' THEN
       RAISE EXCEPTION USING ERRCODE = '42501', HINT = 'view_only',
         MESSAGE = 'You have view-only access to this team, so this change wasn''t saved.';
     END IF;
@@ -135,11 +153,17 @@ BEGIN
       RAISE EXCEPTION USING ERRCODE = '42501', HINT = 'owner_only',
         MESSAGE = 'Only the team owner can lock or unlock a lineup.';
     END IF;
+    -- Editors may delete placeholders, so only the owner may turn a game into
+    -- one (or back).
+    IF NEW.is_placeholder IS DISTINCT FROM OLD.is_placeholder AND r_old <> 'owner' THEN
+      RAISE EXCEPTION USING ERRCODE = '42501', HINT = 'owner_only',
+        MESSAGE = 'Only the team owner can change whether a game is a tournament placeholder.';
+    END IF;
     RETURN NEW;
   END IF;
 
-  -- DELETE
-  IF r_old = 'owner' OR (r_old = 'editor' AND OLD.is_placeholder) THEN
+  -- DELETE: owners; editors only an unlocked tournament placeholder (swap flow).
+  IF r_old = 'owner' OR (r_old = 'editor' AND OLD.is_placeholder AND NOT COALESCE(OLD.locked, false)) THEN
     RETURN OLD;
   END IF;
   RAISE EXCEPTION USING ERRCODE = '42501', HINT = 'owner_only',
@@ -169,19 +193,22 @@ BEGIN
     RETURN COALESCE(NEW, OLD);
   END IF;
 
+  -- A lineup row never moves to another game: authorization below is always
+  -- evaluated against the row's ORIGINAL game.
+  IF TG_OP = 'UPDATE' AND NEW.game_id IS DISTINCT FROM OLD.game_id THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', HINT = 'parent_fixed',
+      MESSAGE = 'A lineup row can''t be moved to another game.';
+  END IF;
+
   -- The only change an editor may make on a locked game: pitch_count.
   IF TG_OP = 'UPDATE' THEN
     pitch_only := (to_jsonb(NEW) - 'pitch_count' - 'updated_at')
                 = (to_jsonb(OLD) - 'pitch_count' - 'updated_at');
   END IF;
 
-  -- Check every game the row belongs to before and/or after the change.
+  -- The game the row belongs to (a one-element loop, so CONTINUE can skip it).
   FOREACH g_id IN ARRAY (
-    CASE TG_OP
-      WHEN 'INSERT' THEN ARRAY[NEW.game_id]
-      WHEN 'DELETE' THEN ARRAY[OLD.game_id]
-      ELSE ARRAY[OLD.game_id, NEW.game_id]
-    END
+    CASE TG_OP WHEN 'INSERT' THEN ARRAY[NEW.game_id] ELSE ARRAY[OLD.game_id] END
   ) LOOP
     g_locked := NULL; g_season := NULL;
     SELECT g.locked, g.season_id INTO g_locked, g_season FROM games g WHERE g.id = g_id;
@@ -217,18 +244,28 @@ CREATE TRIGGER trg_lineup_slots_enforce_access
   BEFORE INSERT OR UPDATE OR DELETE ON lineup_slots
   FOR EACH ROW EXECUTE FUNCTION public.enforce_lineup_access();
 
--- ── seasons: only the owner deletes ───────────────────────────────────────────
-CREATE OR REPLACE FUNCTION public.enforce_season_delete()
+-- ── seasons: only the owner deletes; a season never changes team ──────────────
+CREATE OR REPLACE FUNCTION public.enforce_season_access()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
   IF auth.uid() IS NULL THEN            -- service role / migrations / maintenance
-    RETURN OLD;
+    RETURN COALESCE(NEW, OLD);
   END IF;
 
-  -- Cascade from deleting the team (creator only, by RLS; see header).
+  IF TG_OP = 'UPDATE' THEN
+    -- Moving a season to another team would hand its games and lineups to
+    -- that team's owner. Other season edits are unchanged by this migration.
+    IF NEW.team_id IS DISTINCT FROM OLD.team_id THEN
+      RAISE EXCEPTION USING ERRCODE = '42501', HINT = 'parent_fixed',
+        MESSAGE = 'A season can''t be moved to another team.';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  -- DELETE. Cascade from deleting the team (creator only, by RLS; see header).
   IF pg_trigger_depth() > 1 AND NOT EXISTS (SELECT 1 FROM teams t WHERE t.id = OLD.team_id) THEN
     RETURN OLD;
   END IF;
@@ -241,10 +278,10 @@ BEGIN
 END
 $$;
 
-DROP TRIGGER IF EXISTS enforce_season_delete ON seasons;
-CREATE TRIGGER enforce_season_delete
-  BEFORE DELETE ON seasons
-  FOR EACH ROW EXECUTE FUNCTION public.enforce_season_delete();
+DROP TRIGGER IF EXISTS enforce_season_access ON seasons;
+CREATE TRIGGER enforce_season_access
+  BEFORE UPDATE OR DELETE ON seasons
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_season_access();
 
 -- ── Privileges: internal functions are not callable through the API ───────────
 -- Triggers run their functions as the function owner, which keeps EXECUTE.
@@ -254,4 +291,4 @@ REVOKE ALL ON FUNCTION public.team_access_role(uuid)      FROM PUBLIC, anon, aut
 REVOKE ALL ON FUNCTION public.season_team_id(uuid)        FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.enforce_game_access()       FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.enforce_lineup_access()     FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.enforce_season_delete()     FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.enforce_season_access()     FROM PUBLIC, anon, authenticated, service_role;

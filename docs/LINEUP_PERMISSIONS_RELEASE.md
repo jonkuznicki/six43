@@ -21,19 +21,32 @@ rows when applying or rolling back.
 | Role | `games` | `lineup_slots` | `seasons` |
 |---|---|---|---|
 | **Owner** (team creator, or accepted member with role `owner` issued by the creator) | Everything, incl. lock/unlock and delete | Everything, locked or not | Delete (and everything else, as before) |
-| **Editor** (accepted member, not view-only) | Create and edit (status, score, notes, Home/Away, innings…), including on locked games. **Cannot** lock/unlock or delete, except tournament **placeholder** games | Full edits while unlocked. On a **locked** game only `pitch_count` may change | **Cannot delete** (other season edits unchanged; see follow-ups) |
+| **Editor** (accepted member, not view-only) | Create and edit (status, score, notes, Home/Away, innings…), including on locked games. **Cannot** lock/unlock, mark a game as a placeholder, or delete, except **unlocked** tournament **placeholder** games | Full edits while unlocked. On a **locked** game only `pitch_count` may change | **Cannot delete** (other season edits unchanged; see follow-ups) |
 | **View-only** | No writes | No writes (pitch counts included) | Cannot delete |
 | Outsider / anonymous | No access (unchanged) | No access (unchanged) | No access (unchanged) |
 
 - Memberships count only if issued by the team's creator (`owner_user_id = teams.user_id`).
 - `BEFORE` triggers (`enforce_game_access`, `trg_lineup_slots_enforce_access`,
-  `enforce_season_delete`) raise SQLSTATE `42501` with a plain message, so refusals always reach
+  `enforce_season_access`) raise SQLSTATE `42501` with a plain message, so refusals always reach
   the app as errors, never a silent "0 rows updated". Existing RLS policies are unchanged.
 - The pitch-count exception compares the whole row minus `pitch_count`/`updated_at`, so columns
   added later are protected automatically.
 - Service-role / maintenance connections (no `auth.uid()`) are unaffected.
 - **Season deletion is owner-only.** Deleting a season removes every game and lineup in it, so
   editors and view-only coaches are refused (before 094 any accepted member could).
+
+#### Rows keep their original parent
+For every signed-in user (owners included), `games.season_id`, `seasons.team_id` and
+`lineup_slots.game_id` can't be changed, and only the owner can change `games.is_placeholder`.
+All rules are therefore evaluated against the row's original team. Without this a coach could
+(found in the dress-rehearsal review, all now refused and tested):
+- **A** mark a locked game as a placeholder, then delete it as an editor;
+- **B** move a locked game into a season of a team they own, then delete or rewrite it;
+- **C** move a whole season (editor **or view-only**) into a team they own, then delete it;
+- move lineup rows out of, or into, a locked game or another team's game.
+
+No screen, import, sync or API route changes these fields (placeholders are only ever inserted).
+Service-role maintenance can still change them.
 
 #### Cascades (deleting a team or season)
 Deleting a team or season removes its games and lineups through `ON DELETE CASCADE`, including
@@ -45,7 +58,7 @@ Deleting a team or season removes its games and lineups through `ON DELETE CASCA
 
 Why this can't be used to bypass the rules:
 - The parent delete is itself authorised: a team only by its creator (RLS), a season only by an
-  owner (`enforce_season_delete`). If that is refused, nothing cascades.
+  owner (`enforce_season_access`). If that is refused, nothing cascades.
 - `seasons.team_id`, `games.season_id`, `lineup_slots.game_id` are `NOT NULL` and non-deferrable,
   so a child row can't exist while its parent is missing outside a cascade.
 - A direct `DELETE`/`UPDATE` by a coach is depth 1, so it gets the full checks. No
@@ -65,8 +78,9 @@ by default). The app never calls them. Triggers still run them, as the table own
 ### Migration 095: atomic tournament swap
 `swap_tournament_placeholder(placeholder, real_game, notes)` (`SECURITY INVOKER`, so RLS and the
 094 rules apply as the coach) does the whole swap in one transaction: tournament context and merged
-notes onto the real game, its auto-created lineup replaced by the placeholder's lineup, pitcher
-plans and extra pitchers moved, then the placeholder deleted. Any refusal or conflict (locked real
+notes onto the real game, its auto-created lineup replaced by the placeholder's lineup (the rows
+are deleted from the placeholder and re-created on the real game with the same ids, because a
+lineup row can't change game), pitcher plans and extra pitchers moved, then the placeholder deleted. Any refusal or conflict (locked real
 game, view-only coach, clashing pitcher plan) rolls everything back. Before, the route made five
 separate writes and could lose the placeholder's lineup halfway through. Executable by
 `authenticated` only. 095 does not depend on 094 and can stay if 094 is rolled back.
@@ -103,6 +117,9 @@ refusals.
 4. **Apply 095** to production (SQL Editor, in `BEGIN … COMMIT` with a 5-second lock timeout).
    It only adds a function; the deployed app doesn't use it yet.
 5. **Deploy the app** (Vercel deploys the merged `main`). It works with or without 094.
+   **Do not apply 094 while the old app is live:** the old swap route moves lineup rows by
+   changing `game_id` (refused by 094, error ignored) and then deletes the placeholder, which
+   would delete the placeholder's lineup.
 6. **Apply 094** to production the same way.
 7. Verify with real accounts on a throwaway team/game:
    - owner: edits, locks, deletes a game, deletes a season containing a locked game, swaps a placeholder;
@@ -121,10 +138,10 @@ refusals.
 ```sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
-DROP TRIGGER IF EXISTS enforce_season_delete ON public.seasons;
+DROP TRIGGER IF EXISTS enforce_season_access ON public.seasons;
 DROP TRIGGER IF EXISTS trg_lineup_slots_enforce_access ON public.lineup_slots;
 DROP TRIGGER IF EXISTS enforce_game_access ON public.games;
-DROP FUNCTION IF EXISTS public.enforce_season_delete();
+DROP FUNCTION IF EXISTS public.enforce_season_access();
 DROP FUNCTION IF EXISTS public.enforce_lineup_access();
 DROP FUNCTION IF EXISTS public.enforce_game_access();
 DROP FUNCTION IF EXISTS public.team_access_role(uuid);
