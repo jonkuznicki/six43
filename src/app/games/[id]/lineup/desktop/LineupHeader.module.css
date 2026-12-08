@@ -1,0 +1,388 @@
+/* Desktop lineup builder: header + toolbar. Uses the app's theme variables
+   (globals.css), so it follows the coach's light/dark setting. */
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 8px 16px;
+  flex-shrink: 0;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+}
+
+/* ── Back + previous/next ── */
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 10px 0 6px;
+  border-radius: 9px;
+  color: rgba(var(--fg-rgb), 0.7);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.chev {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.gameNav {
+  display: inline-flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.stepBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 36px;
+  border-radius: 8px;
+  color: rgba(var(--fg-rgb), 0.6);
+  font-size: 20px;
+  line-height: 1;
+  text-decoration: none;
+}
+
+.stepBtn[aria-disabled='true'] {
+  color: rgba(var(--fg-rgb), 0.18);
+  cursor: default;
+}
+
+.back:hover,
+a.stepBtn:hover {
+  background: rgba(var(--fg-rgb), 0.07);
+  color: var(--fg);
+}
+
+/* ── Title ── */
+.titleBlock {
+  flex: 1;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 13px;
+  color: rgba(var(--fg-rgb), 0.6);
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.metaText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status {
+  flex-shrink: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 22px;
+  padding: 1px 9px;
+  border: 0;
+  border-radius: 11px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+select.status {
+  padding-right: 22px;
+  cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 11px) 9px, calc(100% - 7px) 9px;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+}
+
+select.status:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.status[data-tone='neutral'] { background-color: var(--status-neutral-bg); color: var(--fg); }
+.status[data-tone='info'] { background-color: var(--status-info-bg); color: var(--status-info); }
+.status[data-tone='warn'] { background-color: var(--status-warn-bg); color: var(--status-warn); }
+.status[data-tone='good'] { background-color: var(--status-good-bg); color: var(--status-good); }
+
+/* ── Actions ── */
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.undoGroup {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.iconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(var(--fg-rgb), 0.07);
+  color: var(--fg);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.iconBtn:hover:not(:disabled) {
+  background: rgba(var(--fg-rgb), 0.12);
+}
+
+.iconBtn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.iconBtn[aria-expanded='true'] {
+  background: rgba(var(--fg-rgb), 0.14);
+}
+
+.tonalBtn,
+.primaryBtn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tonalBtn {
+  background: rgba(var(--fg-rgb), 0.07);
+  color: var(--fg);
+}
+
+.tonalBtn:hover {
+  background: rgba(var(--fg-rgb), 0.12);
+}
+
+.primaryBtn {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.primaryBtn[data-tone='live'] {
+  background: var(--status-warn-bg);
+  color: var(--status-warn);
+  box-shadow: inset 0 0 0 1px var(--status-warn);
+}
+
+.primaryBtn[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.back:focus-visible,
+.stepBtn:focus-visible,
+.iconBtn:focus-visible,
+.tonalBtn:focus-visible,
+.primaryBtn:focus-visible,
+.status:focus-visible,
+.seg button:focus-visible,
+.stepper button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ── Save indicator ── */
+.save {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  color: rgba(var(--fg-rgb), 0.55);
+  white-space: nowrap;
+}
+
+.save[data-state='failed'] {
+  color: var(--status-bad);
+  font-weight: 700;
+}
+
+.saveDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--status-good);
+  flex-shrink: 0;
+}
+
+.save[data-state='saving'] .saveDot {
+  background: var(--status-warn);
+  animation: pulse 1s ease-in-out infinite;
+}
+
+.save[data-state='failed'] .saveDot {
+  background: var(--status-bad);
+}
+
+@keyframes pulse {
+  50% { opacity: 0.3; }
+}
+
+/* ── Toolbar ── */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 16px;
+  flex-shrink: 0;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+}
+
+.seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(var(--fg-rgb), 0.07);
+  flex-shrink: 0;
+}
+
+.seg button {
+  min-height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(var(--fg-rgb), 0.6);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.seg button[aria-pressed='true'] {
+  background: var(--bg);
+  color: var(--fg);
+  font-weight: 650;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 10px;
+  background: rgba(var(--fg-rgb), 0.07);
+  flex-shrink: 0;
+}
+
+.stepper button {
+  width: 32px;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: 17px;
+  cursor: pointer;
+}
+
+.stepper button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.stepperValue,
+.plainValue {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stepperValue {
+  min-width: 70px;
+  text-align: center;
+}
+
+.plainValue {
+  color: rgba(var(--fg-rgb), 0.6);
+}
+
+.progress {
+  font-size: 13px;
+  color: rgba(var(--fg-rgb), 0.6);
+  white-space: nowrap;
+}
+
+.progress b {
+  color: var(--status-warn);
+  font-weight: 650;
+}
+
+.progressOk {
+  color: var(--status-good);
+  font-weight: 650;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.badge {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.badge[data-tone='warn'] {
+  background: var(--status-warn-bg);
+  color: var(--status-warn);
+  box-shadow: inset 0 0 0 1px var(--status-warn);
+}
+
+.badge[data-tone='info'] {
+  background: var(--status-info-bg);
+  color: var(--status-info);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .save[data-state='saving'] .saveDot { animation: none; }
+}
+
+/* Narrow desktop windows: the date line truncates, then hides; "‹ Games" always keeps its label. */
+@media (max-width: 1000px) {
+  .metaText { display: none; }
+}

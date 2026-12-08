@@ -152,12 +152,16 @@ async function openDesktop(f: FakeSupabase) {
 }
 
 describe('desktop builder', () => {
-  it('Delete game is shown only to the owner (the database allows only owners)', async () => {
+  it('Delete game is offered only to the owner (the database allows only owners)', async () => {
+    const menuItems = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'More lineup actions' }))
+      return screen.getAllByRole('menuitem').map(m => m.textContent)
+    }
     await openDesktop(fixtureAs({}))
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeTruthy()
+    expect(menuItems().some(t => t?.startsWith('Delete game'))).toBe(true)
     cleanup()
     await openDesktop(fixtureAs({ member: { read_only: false } }))
-    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+    expect(menuItems().some(t => t?.startsWith('Delete game'))).toBe(false)
     expect(screen.getByText('▶ Play Game')).toBeTruthy()             // editors keep game-day actions
   })
 

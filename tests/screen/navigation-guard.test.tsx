@@ -169,11 +169,11 @@ describe('desktop: game sidebar links wait for pending saves', () => {
     await waitFor(() => expect(saved('slot-0', 1)).toBe('P'), { timeout: 3000 })
   })
 
-  it("the builder's own “← Games” still uses its own handler (one navigation, after saving)", async () => {
+  it("the builder's own “‹ Games” still uses its own handler (one navigation, after saving)", async () => {
     await openDesktop()
     const at = recordAtNavigation(() => saved('slot-0', 1))
     editDesktop()
-    fireEvent.click(screen.getByText('← Games'))
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Games' }))
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/games'), { timeout: 3000 })
     await wait(300)
     expect(nav.push).toHaveBeenCalledTimes(1)

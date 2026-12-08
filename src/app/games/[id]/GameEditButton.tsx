@@ -7,12 +7,24 @@ import { describeChangeError } from '../../../lib/teamAccess'
 
 const LOCATIONS = ['Home', 'Away', 'Neutral']
 
+type GameFields = { opponent: string; game_date: string; game_time: string | null; location: string | null; innings_played: number }
+
 /** Callers render this only for coaches who may edit the game; `canDelete`
- *  additionally offers Delete (owners, or editors on a placeholder game). */
-export default function GameEditButton({ game, canDelete = true }: { game: any; canDelete?: boolean }) {
+ *  additionally offers Delete (owners, or editors on a placeholder game).
+ *  `initiallyOpen` + `onClose` let a caller open the editor from its own
+ *  control (e.g. a menu) and unmount it when it closes; `onSaved` receives
+ *  the saved fields so a client-rendered page can update without a reload. */
+export default function GameEditButton({ game, canDelete = true, initiallyOpen = false, onClose, onSaved }: {
+  game: any
+  canDelete?: boolean
+  initiallyOpen?: boolean
+  onClose?: () => void
+  onSaved?: (fields: GameFields) => void
+}) {
   const supabase = createClient()
   const router = useRouter()
-  const [open, setOpen] = useState(false)
+  const [open, setOpenState] = useState(initiallyOpen)
+  const setOpen = (v: boolean) => { setOpenState(v); if (!v) onClose?.() }
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -32,16 +44,18 @@ export default function GameEditButton({ game, canDelete = true }: { game: any; 
     if (isNaN(inn) || inn < 1 || inn > 9) { setError('Innings must be 1–9.'); return }
 
     setSaving(true); setError('')
-    const { error: saveErr } = await supabase.from('games').update({
+    const fields: GameFields = {
       opponent:      form.opponent.trim(),
       game_date:     form.game_date,
       game_time:     form.game_time || null,
       location:      form.location || null,
       innings_played: inn,
-    }).eq('id', game.id)
+    }
+    const { error: saveErr } = await supabase.from('games').update(fields).eq('id', game.id)
 
     setSaving(false)
     if (saveErr) { setError(describeChangeError(saveErr, 'The game')); return }
+    onSaved?.(fields)
     setOpen(false)
     router.refresh()
   }
@@ -66,7 +80,7 @@ export default function GameEditButton({ game, canDelete = true }: { game: any; 
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
       display: 'flex', alignItems: 'flex-end', justifyContent: 'center', zIndex: 200,
     }}>
-      <div onClick={e => e.stopPropagation()} style={{
+      <div role="dialog" aria-modal="true" aria-label="Edit game" onClick={e => e.stopPropagation()} style={{
         background: 'var(--bg2)', borderRadius: '16px 16px 0 0', padding: '1.5rem',
         width: '100%', maxWidth: '480px', border: '0.5px solid var(--border)',
         maxHeight: '90vh', overflowY: 'auto',

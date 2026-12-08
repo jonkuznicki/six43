@@ -110,7 +110,7 @@ describe('desktop lineup builder — navigation', () => {
     let savedAtNavigation: unknown = 'not navigated'
     push.mockImplementation(() => { savedAtNavigation = saved('slot-0', 1) })
     select(0, 1); key('p')
-    fireEvent.click(screen.getByText('← Games'))   // immediately, inside the save delay
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Games' }))   // immediately, inside the save delay
     await waitFor(() => expect(push).toHaveBeenCalledWith('/games'), { timeout: 3000 })
     expect(savedAtNavigation).toBe('P')
   })
@@ -119,7 +119,7 @@ describe('desktop lineup builder — navigation', () => {
     await open()
     fake.current.setWritesFail(true)
     select(0, 1); key('p')
-    fireEvent.click(screen.getByText('← Games'))
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Games' }))
     await screen.findByText(/still on this page/i, undefined, { timeout: 3000 })
     expect(push).not.toHaveBeenCalled()
   })
