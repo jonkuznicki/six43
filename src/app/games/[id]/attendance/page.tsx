@@ -12,6 +12,7 @@ export default function AttendancePage({ params }: { params: { id: string } }) {
   const [playerRows, setPlayerRows] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
   // Set of player IDs marked absent
   const [absentIds, setAbsentIds] = useState<Set<string>>(new Set())
 
@@ -88,7 +89,8 @@ export default function AttendancePage({ params }: { params: { id: string } }) {
     setSaving(true)
     const emptyPositions = [null, null, null, null, null, null, null, null, null]
 
-    await Promise.all(playerRows.map((row, i) => {
+    setSaveError(null)
+    const results: Array<{ error: any } | undefined> = await Promise.all(playerRows.map((row, i) => {
       const isAbsent = absentIds.has(row.player.id)
       const newAvail = isAbsent ? 'absent' : 'available'
 
@@ -111,8 +113,17 @@ export default function AttendancePage({ params }: { params: { id: string } }) {
           inning_positions: emptyPositions,
         })
       }
-    }))
+    }) as PromiseLike<any>[])
 
+    // Don't move on as if attendance were saved when it wasn't
+    const failed = results.find(r => r?.error)?.error
+    if (failed) {
+      setSaving(false)
+      setSaveError(failed.code === '42501'
+        ? 'Attendance wasn’t saved: the lineup is locked by the team owner, or you have view-only access.'
+        : 'Attendance wasn’t saved. Check your connection and try again.')
+      return
+    }
     router.push(`/games/${params.id}/lineup`)
   }
 
@@ -201,6 +212,11 @@ export default function AttendancePage({ params }: { params: { id: string } }) {
           }}>
             {saving ? 'Saving…' : 'Continue to lineup →'}
           </button>
+          {saveError && (
+            <div role="alert" style={{ marginTop: '10px', fontSize: '13px', color: '#E87060', textAlign: 'center', lineHeight: 1.5 }}>
+              ⚠ {saveError}
+            </div>
+          )}
         </>
       )}
     </main>

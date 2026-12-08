@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { createClient } from '../../../lib/supabase'
+import { describeChangeError } from '../../../lib/teamAccess'
 
 // Scores stored in game.notes as JSON: {"_box":{"us":[...],"them":[...]}}
 // We only read/write the _box key; other note content is preserved.
@@ -25,7 +26,7 @@ function writeScores(notes: string | null, us: (number|null)[], them: (number|nu
 }
 
 export default function BoxScoreInput({
-  gameId, notes, inningCount, teamName, opponent, location, onSaved,
+  gameId, notes, inningCount, teamName, opponent, location, onSaved, readOnly = false,
 }: {
   gameId: string
   notes: string | null
@@ -34,6 +35,8 @@ export default function BoxScoreInput({
   opponent: string
   location?: string | null
   onSaved?: (newNotes: string) => void
+  /** View-only coaches see the score but can't change it. */
+  readOnly?: boolean
 }) {
   const supabase = createClient()
   const innings = Array.from({ length: inningCount }, (_, i) => i)
@@ -44,6 +47,7 @@ export default function BoxScoreInput({
   // Always hold the latest saved notes so concurrent writes (e.g. game notes textarea)
   // don't clobber each other's keys when we merge before saving.
   const notesRef = useRef<string | null>(notes)
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   // Re-init if inningCount changes
   useEffect(() => {
@@ -57,17 +61,21 @@ export default function BoxScoreInput({
     saveTimer.current = setTimeout(async () => {
       const newNotes = writeScores(notesRef.current, newUs, newThem)
       notesRef.current = newNotes
-      await supabase.from('games').update({ notes: newNotes }).eq('id', gameId)
+      const { error } = await supabase.from('games').update({ notes: newNotes }).eq('id', gameId)
+      if (error) { setSaveError(describeChangeError(error, 'The score')); return }
+      setSaveError(null)
       onSaved?.(newNotes)
     }, 800)
   }
 
   function setUsInning(i: number, val: string) {
+    if (readOnly) return
     const n = val === '' ? null : Math.max(0, Math.min(99, parseInt(val) || 0))
     const next = [...us]; next[i] = n; setUs(next); scheduleSave(next, them)
   }
 
   function setThemInning(i: number, val: string) {
+    if (readOnly) return
     const n = val === '' ? null : Math.max(0, Math.min(99, parseInt(val) || 0))
     const next = [...them]; next[i] = n; setThem(next); scheduleSave(us, next)
   }
@@ -108,22 +116,26 @@ export default function BoxScoreInput({
       <ScoreRow
         label={topRow.label} us={topRow.isUs} innings={innings}
         values={topRow.values} total={topRow.total}
-        nameW={nameW} cellW={cellW} onChange={topRow.onChange}
+        nameW={nameW} cellW={cellW} onChange={topRow.onChange} readOnly={readOnly}
       />
       <ScoreRow
         label={bottomRow.label} us={bottomRow.isUs} innings={innings}
         values={bottomRow.values} total={bottomRow.total}
-        nameW={nameW} cellW={cellW} onChange={bottomRow.onChange}
+        nameW={nameW} cellW={cellW} onChange={bottomRow.onChange} readOnly={readOnly}
       />
+      {saveError && (
+        <div role="alert" style={{ fontSize: '12px', color: '#E87060', marginTop: '6px' }}>{saveError}</div>
+      )}
     </div>
   )
 }
 
-function ScoreRow({ label, us, innings, values, total, nameW, cellW, onChange }: {
+function ScoreRow({ label, us, innings, values, total, nameW, cellW, onChange, readOnly }: {
   label: string; us?: boolean
   innings: number[]; values: (number|null)[]
   total: number; nameW: number; cellW: number
   onChange: (i: number, val: string) => void
+  readOnly?: boolean
 }) {
   return (
     <div style={{
@@ -145,6 +157,8 @@ function ScoreRow({ label, us, innings, values, total, nameW, cellW, onChange }:
             type="text" inputMode="numeric" pattern="[0-9]*"
             value={values[i] ?? ''}
             onChange={e => onChange(i, e.target.value)}
+            readOnly={readOnly}
+            aria-readonly={readOnly || undefined}
             style={{
               width: '28px', height: '28px', textAlign: 'center',
               background: 'var(--bg-input)',

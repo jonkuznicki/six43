@@ -69,6 +69,7 @@ export default function PitchingPage() {
   const [addPitcherPitches, setAddPitcherPitches]     = useState('')
   const [addPitcherSaving, setAddPitcherSaving]       = useState(false)
   const [addPitcherError, setAddPitcherError]         = useState<string | null>(null)
+  const [pitchSaveError, setPitchSaveError]           = useState<Record<string, string>>({})
   const didScrollRef = useRef(false)
 
   useEffect(() => { init() }, [])
@@ -312,7 +313,15 @@ export default function PitchingPage() {
   async function savePitchCount(slotId: string, gameId: string, value: string) {
     const count = value === '' ? null : parseInt(value)
     if (count !== null && (isNaN(count) || count < 0)) return
-    await supabase.from('lineup_slots').update({ pitch_count: count }).eq('id', slotId)
+    const { error } = await supabase.from('lineup_slots').update({ pitch_count: count }).eq('id', slotId)
+    if (error) {
+      // Keep the typed value open so it isn't lost, and say why it didn't save
+      setPitchSaveError(prev => ({ ...prev, [slotId]: error.code === '42501'
+        ? 'Not saved: you have view-only access to this team.'
+        : 'Not saved. Check your connection and try again.' }))
+      return
+    }
+    setPitchSaveError(prev => { const n = { ...prev }; delete n[slotId]; return n })
     setActualPitching(prev => ({
       ...prev,
       [gameId]: (prev[gameId] ?? []).map(p =>
@@ -540,7 +549,7 @@ export default function PitchingPage() {
                               <div style={{ fontSize: '11px', color: 'var(--accent)', fontWeight: 700, marginBottom: '6px' }}>
                                 {p.innings} inn
                               </div>
-                              {isDrafting ? (
+                              {isDrafting ? (<>
                                 <input
                                   type="text" inputMode="numeric" pattern="[0-9]*"
                                   value={draftVal} autoFocus
@@ -556,7 +565,10 @@ export default function PitchingPage() {
                                     color: 'var(--fg)', fontSize: '12px', textAlign: 'center', boxSizing: 'border-box',
                                   }}
                                 />
-                              ) : !p.isExtra ? (
+                                {pitchSaveError[p.slotId] && (
+                                  <div role="alert" style={{ fontSize: '11px', color: '#E87070', marginTop: '3px' }}>{pitchSaveError[p.slotId]}</div>
+                                )}
+                              </>) : !p.isExtra ? (
                                 <button
                                   onClick={() => setEditingPitch(prev => ({ ...prev, [draftKey]: p.pitchCount != null ? String(p.pitchCount) : '' }))}
                                   title={overLimit ? `Exceeds ${pitchLimit}p limit` : 'Click to edit pitch count'}
@@ -1006,7 +1018,7 @@ export default function PitchingPage() {
                               whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                               {p.player ? p.player.last_name : '—'}
                             </div>
-                            {isDrafting ? (
+                            {isDrafting ? (<>
                               <input
                                 type="text" inputMode="numeric" pattern="[0-9]*"
                                 value={draftVal} autoFocus
@@ -1022,7 +1034,10 @@ export default function PitchingPage() {
                                   color: 'var(--fg)', fontSize: '10px', textAlign: 'center', boxSizing: 'border-box',
                                 }}
                               />
-                            ) : (
+                              {pitchSaveError[p.slotId] && (
+                                <div role="alert" style={{ fontSize: '9px', color: '#E87070', marginTop: '2px' }}>{pitchSaveError[p.slotId]}</div>
+                              )}
+                            </>) : (
                               <button
                                 onClick={() => setEditingPitch(prev => ({ ...prev, [draftKey]: p.pitchCount != null ? String(p.pitchCount) : '' }))}
                                 title={overLimit ? `Exceeds ${pitchLimit}p limit` : 'Tap to edit pitch count'}

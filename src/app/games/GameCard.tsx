@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { createClient } from '../../lib/supabase'
 import { formatTime } from '../../lib/formatTime'
 import { parseScore } from '../../lib/parseScore'
+import { canDeleteGame, canEditGames, describeChangeError, type TeamRole } from '../../lib/teamAccess'
 
 function writeScore(notes: string | null, us: number, them: number): string {
   try {
@@ -22,9 +23,12 @@ const STATUS: Record<string, { bg: string; color: string; label: string }> = {
   final:        { bg: 'rgba(45,106,53,0.2)',     color: '#6DB875',                  label: 'Final' },
 }
 
-export default function GameCard({ game, teamName }: { game: any; teamName: string }) {
+export default function GameCard({ game, teamName, role }: { game: any; teamName: string; role: TeamRole | null }) {
   const supabase = createClient()
   const router = useRouter()
+  const canEdit   = canEditGames(role)
+  const canDelete = canDeleteGame(role, game)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [notes, setNotes]             = useState<string | null>(game.notes)
   const [status, setStatus]           = useState<string>(game.status)
   const [showScore, setShowScore]     = useState(false)
@@ -46,13 +50,16 @@ export default function GameCard({ game, teamName }: { game: any; teamName: stri
   const lineupLabel = status === 'lineup_ready' ? 'View lineup' : 'Lineup'
 
   function openScore() {
+    if (!canEdit) return
     setUsScore(score != null ? String(score.us) : '')
     setThemScore(score != null ? String(score.them) : '')
+    setActionError(null)
     setShowScore(true)
   }
 
   function openMenu() {
     setConfirmDelete(false)
+    setActionError(null)
     setShowMenu(true)
   }
 
@@ -60,18 +67,21 @@ export default function GameCard({ game, teamName }: { game: any; teamName: stri
     const us   = parseInt(usScore)   || 0
     const them = parseInt(themScore) || 0
     setSaving(true)
+    setActionError(null)
     const newNotes = writeScore(notes, us, them)
-    await supabase.from('games').update({ notes: newNotes, status: 'final' }).eq('id', game.id)
+    const { error } = await supabase.from('games').update({ notes: newNotes, status: 'final' }).eq('id', game.id)
+    setSaving(false)
+    if (error) { setActionError(describeChangeError(error, 'The score')); return }
     setNotes(newNotes)
     setStatus('final')
-    setSaving(false)
     setShowScore(false)
   }
 
   async function deleteGame() {
     setDeleting(true)
+    setActionError(null)
     const { error } = await supabase.from('games').delete().eq('id', game.id)
-    if (error) { setDeleting(false); return }
+    if (error) { setDeleting(false); setActionError(describeChangeError(error, 'The game')); return }
     router.refresh()
   }
 
@@ -162,11 +172,11 @@ export default function GameCard({ game, teamName }: { game: any; teamName: stri
 
         {/* Right action: score (finished) or lineup (upcoming) */}
         {isFinished ? (
-          <button onClick={openScore} style={{
+          <button onClick={openScore} disabled={!canEdit} style={{
             flexShrink: 0, width: '72px',
             border: 'none', borderLeft: '0.5px solid var(--border-subtle)',
             background: score != null ? 'rgba(45,106,53,0.06)' : 'transparent',
-            cursor: 'pointer', display: 'flex', flexDirection: 'column',
+            cursor: canEdit ? 'pointer' : 'default', display: 'flex', flexDirection: 'column',
             alignItems: 'center', justifyContent: 'center', gap: '2px', padding: 0,
           }}>
             {score != null ? (
@@ -182,7 +192,7 @@ export default function GameCard({ game, teamName }: { game: any; teamName: stri
             ) : (
               <div style={{ fontSize: '10px', color: `rgba(var(--fg-rgb), 0.3)`,
                 textAlign: 'center', lineHeight: 1.4, padding: '0 8px' }}>
-                Add<br />score
+                {canEdit ? <>Add<br />score</> : 'No score'}
               </div>
             )}
           </button>
@@ -266,7 +276,11 @@ export default function GameCard({ game, teamName }: { game: any; teamName: stri
               </>
             )}
 
-            {!confirmDelete ? (
+            {actionError && (
+              <div role="alert" style={{ fontSize: '13px', color: '#E87060', marginBottom: '8px' }}>{actionError}</div>
+            )}
+
+            {!canDelete ? null : !confirmDelete ? (
               <button onClick={() => setConfirmDelete(true)} style={{
                 width: '100%', padding: '12px 14px', borderRadius: '8px',
                 border: '0.5px solid rgba(192,57,43,0.3)', background: 'rgba(192,57,43,0.06)',
@@ -350,6 +364,9 @@ export default function GameCard({ game, teamName }: { game: any; teamName: stri
               ))}
             </div>
 
+            {actionError && (
+              <div role="alert" style={{ fontSize: '13px', color: '#E87060', marginBottom: '10px' }}>{actionError}</div>
+            )}
             <div style={{ display: 'flex', gap: '8px' }}>
               <button onClick={() => setShowScore(false)} style={{
                 flex: 1, padding: '12px', borderRadius: '6px',

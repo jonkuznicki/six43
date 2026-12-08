@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { describeChangeError } from '../../../lib/teamAccess'
 import { createClient } from '../../../lib/supabase'
 
 type GameType = 'pool_play' | 'bracket'
@@ -26,6 +27,7 @@ export default function AddSlotButtons({
   const supabase = createClient()
   const router   = useRouter()
   const [adding, setAdding] = useState<GameType | null>(null)
+  const [error, setError]   = useState('')
   const [localPoolCount,    setLocalPoolCount]    = useState(poolCount)
   const [localBracketCount, setLocalBracketCount] = useState(bracketCount)
 
@@ -33,10 +35,9 @@ export default function AddSlotButtons({
     setAdding(type)
     const count    = type === 'pool_play' ? localPoolCount + 1 : localBracketCount + 1
     const opponent = type === 'pool_play' ? `Pool Play ${count}` : `Bracket Game ${count}`
-    if (type === 'pool_play') setLocalPoolCount(c => c + 1)
-    else setLocalBracketCount(c => c + 1)
+    setError('')
 
-    await supabase.from('games').insert({
+    const { error: insertErr } = await supabase.from('games').insert({
       season_id:      seasonId,
       tournament_id:  tournamentId,
       opponent,
@@ -48,10 +49,15 @@ export default function AddSlotButtons({
     })
 
     setAdding(null)
+    if (insertErr) { setError(describeChangeError(insertErr, 'The game slot')); return }
+    if (type === 'pool_play') setLocalPoolCount(c => c + 1)
+    else setLocalBracketCount(c => c + 1)
     router.refresh()
   }
 
   return (
+    <div>
+    {error && <div role="alert" style={{ fontSize: '12px', color: '#E87060', marginBottom: '8px' }}>{error}</div>}
     <div style={{ display: 'flex', gap: '8px' }}>
       <button onClick={() => addSlot('pool_play')} disabled={!!adding} style={{
         flex: 1, padding: '10px', borderRadius: '8px', fontSize: '13px', fontWeight: 600,
@@ -71,6 +77,7 @@ export default function AddSlotButtons({
       }}>
         {adding === 'bracket' ? 'Adding…' : '+ Bracket game'}
       </button>
+    </div>
     </div>
   )
 }

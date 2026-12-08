@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { createClient } from '../../lib/supabase'
+import { describeChangeError } from '../../lib/teamAccess'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 
@@ -51,6 +52,7 @@ export default function SettingsPage() {
   const [deleteTeam, setDeleteTeam] = useState<string | null>(null)
   const [deleteSeason, setDeleteSeason] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
 
   const [displayName, setDisplayName] = useState('')
   const [displayNameDraft, setDisplayNameDraft] = useState('')
@@ -232,10 +234,16 @@ export default function SettingsPage() {
   }
 
   async function confirmDeleteTeam() {
-    setDeleting(true)
-    await supabase.from('teams').delete().eq('id', deleteTeam)
+    setDeleting(true); setDeleteError(null)
+    const { error, count } = await supabase.from('teams').delete({ count: 'exact' }).eq('id', deleteTeam)
+    setDeleting(false)
+    // Keep the team on screen unless the database actually removed it.
+    if (error || count === 0) {
+      setDeleteError(error ? describeChangeError(error, 'The team') : 'The team wasn’t deleted. Reload the page and try again.')
+      return
+    }
     setTeams(prev => prev.filter(t => t.id !== deleteTeam))
-    setDeleteTeam(null); setDeleting(false)
+    setDeleteTeam(null)
   }
 
   async function saveSeason() {
@@ -400,13 +408,20 @@ export default function SettingsPage() {
   }
 
   async function confirmDeleteSeason() {
-    setDeleting(true)
-    await supabase.from('seasons').delete().eq('id', deleteSeason)
+    setDeleting(true); setDeleteError(null)
+    const { error, count } = await supabase.from('seasons').delete({ count: 'exact' }).eq('id', deleteSeason)
+    setDeleting(false)
+    if (error || count === 0) {
+      setDeleteError(error ? describeChangeError(error, 'The season') : 'The season wasn’t deleted. Reload the page and try again.')
+      return
+    }
     setTeams(prev => prev.map(t => ({
       ...t, seasons: t.seasons.filter((s: any) => s.id !== deleteSeason),
     })))
-    setDeleteSeason(null); setDeleting(false)
+    setDeleteSeason(null)
   }
+
+  function closeDeleteDialogs() { setDeleteTeam(null); setDeleteSeason(null); setDeleteError(null) }
 
   async function toggleTeamActive(teamId: string, isActive: boolean) {
     await supabase.from('teams').update({ is_active: isActive }).eq('id', teamId)
@@ -1300,14 +1315,17 @@ export default function SettingsPage() {
 
       {/* ── DELETE TEAM CONFIRM ── */}
       {deleteTeam && (
-        <div onClick={() => setDeleteTeam(null)} style={overlayStyle}>
+        <div onClick={closeDeleteDialogs} style={overlayStyle}>
           <div onClick={e => e.stopPropagation()} style={{ ...dialogStyle, border: '0.5px solid rgba(192,57,43,0.3)' }}>
             <div style={{ fontSize: '16px', fontWeight: 600, marginBottom: '8px' }}>Delete team?</div>
             <div style={{ fontSize: '13px', color: `rgba(var(--fg-rgb), 0.5)`, marginBottom: '1.5rem' }}>
               This will permanently delete the team, all its seasons, games, and player data. This cannot be undone.
             </div>
+            {deleteError && (
+              <div role="alert" style={{ fontSize: '13px', color: '#E87060', marginBottom: '1rem' }}>{deleteError}</div>
+            )}
             <div style={{ display: 'flex', gap: '8px' }}>
-              <button onClick={() => setDeleteTeam(null)} style={cancelBtnStyle}>Cancel</button>
+              <button onClick={closeDeleteDialogs} style={cancelBtnStyle}>Cancel</button>
               <button onClick={confirmDeleteTeam} disabled={deleting}
                 style={{ flex: 1, padding: '10px', borderRadius: '6px', border: 'none',
                   background: '#C0392B', color: 'white', fontSize: '13px', fontWeight: 600,
@@ -1321,14 +1339,17 @@ export default function SettingsPage() {
 
       {/* ── DELETE SEASON CONFIRM ── */}
       {deleteSeason && (
-        <div onClick={() => setDeleteSeason(null)} style={overlayStyle}>
+        <div onClick={closeDeleteDialogs} style={overlayStyle}>
           <div onClick={e => e.stopPropagation()} style={{ ...dialogStyle, border: '0.5px solid rgba(192,57,43,0.3)' }}>
             <div style={{ fontSize: '16px', fontWeight: 600, marginBottom: '8px' }}>Delete season?</div>
             <div style={{ fontSize: '13px', color: `rgba(var(--fg-rgb), 0.5)`, marginBottom: '1.5rem' }}>
               This will delete the season and all its games and lineup data. This cannot be undone.
             </div>
+            {deleteError && (
+              <div role="alert" style={{ fontSize: '13px', color: '#E87060', marginBottom: '1rem' }}>{deleteError}</div>
+            )}
             <div style={{ display: 'flex', gap: '8px' }}>
-              <button onClick={() => setDeleteSeason(null)} style={cancelBtnStyle}>Cancel</button>
+              <button onClick={closeDeleteDialogs} style={cancelBtnStyle}>Cancel</button>
               <button onClick={confirmDeleteSeason} disabled={deleting}
                 style={{ flex: 1, padding: '10px', borderRadius: '6px', border: 'none',
                   background: '#C0392B', color: 'white', fontSize: '13px', fontWeight: 600,

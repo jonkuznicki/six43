@@ -58,12 +58,26 @@ export function useLineupSaver(opts: {
 
   // Warn before closing/reloading with unsaved or failed changes.
   const unsaved = state.status !== 'saved'
+  const leavingOnPurpose = useRef(false)
   useEffect(() => {
     if (!unsaved) return
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    const warn = (e: BeforeUnloadEvent) => {
+      if (leavingOnPurpose.current) return
+      e.preventDefault(); e.returnValue = ''
+    }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [unsaved])
+
+  /**
+   * After the database refused a change (e.g. the owner locked the lineup):
+   * drop the unsaved edits and reload to show the lineup as it is now.
+   */
+  function discardAndReload() {
+    leavingOnPurpose.current = true
+    queue.discard()
+    pageActions.reload()
+  }
 
   return {
     state,
@@ -71,8 +85,12 @@ export function useLineupSaver(opts: {
     flush: queue.flush,
     retry: queue.retry,
     hasPending: queue.hasPending,
+    discardAndReload,
   }
 }
+
+/** Full page reload (an object so tests can replace it; jsdom can't reload). */
+export const pageActions = { reload: () => { window.location.reload() } }
 
 export function saveLabel(s: SaveState<unknown>): string {
   switch (s.status) {

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { createClient } from '../../../../lib/supabase'
+import { describeChangeError } from '../../../../lib/teamAccess'
 import { useRouter } from 'next/navigation'
 import FieldView from '../lineup/desktop/FieldView'
 
@@ -77,8 +78,10 @@ export default function InGameView({
   async function toggleLocation() {
     if (locked) return
     const next = gameLocation === 'Home' ? 'Away' : 'Home'
+    const prev = gameLocation
     setGameLocation(next)
-    await supabase.from('games').update({ location: next }).eq('id', game.id)
+    const { error } = await supabase.from('games').update({ location: next }).eq('id', game.id)
+    if (error) { setGameLocation(prev); setPositionSaveError(describeChangeError(error, 'Home/away')) }
   }
 
   // ── Inning & batting order ─────────────────────────────────────────────────
@@ -156,6 +159,7 @@ export default function InGameView({
   function assignPosition(slotId: string, ii: number, pos: string | null) {
     if (locked) return
     setLocalSlots(prev => {
+      const before = prev.find(s => s.id === slotId)?.inning_positions ?? []
       const next = prev.map(s => {
         if (s.id !== slotId) return s
         const positions = [...(s.inning_positions ?? [])]
@@ -167,11 +171,19 @@ export default function InGameView({
         supabase.from('lineup_slots')
           .update({ inning_positions: updated.inning_positions })
           .eq('id', slotId)
-          .then(() => {})
+          .then(({ error }) => {
+            if (!error) return
+            // Refused or failed: put the screen back so it matches what's saved, and say why
+            setLocalSlots(cur => cur.map(s => s.id === slotId ? { ...s, inning_positions: before } : s))
+            setPositionSaveError(error.code === '42501'
+              ? 'That change wasn’t saved: the lineup is locked by the team owner, or you have view-only access.'
+              : 'That change wasn’t saved. Check your connection and try again.')
+          })
       }
       return next
     })
   }
+  const [positionSaveError, setPositionSaveError] = useState<string | null>(null)
 
   // ── Scoreboard ────────────────────────────────────────────────────────────
   const notesRawRef = useRef<string | null>(game.notes ?? null)
@@ -184,7 +196,8 @@ export default function InGameView({
     saveTimer.current = setTimeout(async () => {
       const newNotes = writeBoxScores(notesRawRef.current, nextUs, nextThem)
       notesRawRef.current = newNotes
-      await supabase.from('games').update({ notes: newNotes }).eq('id', game.id)
+      const { error } = await supabase.from('games').update({ notes: newNotes }).eq('id', game.id)
+      if (error) setPositionSaveError(describeChangeError(error, 'The score'))
     }, 800)
   }
 
@@ -204,10 +217,12 @@ export default function InGameView({
   // ── Game end ──────────────────────────────────────────────────────────────
   async function endGame() {
     setSavingStatus(true)
+    const prevStatus = status
     setStatus('final')
-    await supabase.from('games').update({ status: 'final' }).eq('id', game.id)
+    const { error } = await supabase.from('games').update({ status: 'final' }).eq('id', game.id)
     setSavingStatus(false)
     setShowEndConfirm(false)
+    if (error) { setStatus(prevStatus); setPositionSaveError(describeChangeError(error, 'Ending the game')); return }
     router.push(`/games/${game.id}/lineup/desktop`)
   }
 
@@ -632,6 +647,19 @@ export default function InGameView({
   // ─────────────────────────────────────────────────────────────────────────
   return (
     <div ref={containerRef} style={containerStyle}>
+
+      {positionSaveError && (
+        <div role="alert" style={{
+          background: 'rgba(232,112,96,0.09)', borderBottom: '1px solid rgba(232,112,96,0.3)',
+          padding: '7px 16px', display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0,
+          fontSize: 13, color: '#E87060',
+        }}>
+          <span style={{ flex: 1 }}>⚠ {positionSaveError}</span>
+          <button onClick={() => setPositionSaveError(null)} aria-label="Dismiss" style={{
+            background: 'none', border: 'none', color: '#E87060', cursor: 'pointer', fontSize: 16, lineHeight: 1, padding: '0 4px',
+          }}>×</button>
+        </div>
+      )}
 
       {/* ── HEADER ─────────────────────────────────────────────────────────── */}
       <div style={{

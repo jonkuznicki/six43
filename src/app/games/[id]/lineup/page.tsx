@@ -11,9 +11,10 @@ import {
   applyCellEdits, benchPerInning as benchLimitFor, clearAll, copyInning, editMessage, setAbsent, swapInInning,
 } from '../../../../lib/lineup/rules'
 import { useLineupSaver, saveLabel } from '../../../../lib/lineup/useLineupSaver'
-import { describeWriteError } from '../../../../lib/lineup/persist'
+import { describeWriteError, isPermissionError } from '../../../../lib/lineup/persist'
 import { leaveMessage, saveThenNavigate, startGame } from '../../../../lib/lineup/navigation'
 import { useLeaveGuard } from '../../../../lib/lineup/leaveGuard'
+import { FULL_ACCESS, accessBadge, loadLineupAccess, type LineupAccess } from '../../../../lib/lineup/permissions'
 import { shareLineupPdf, makeLineupFilename } from '../../../../lib/shareLineup'
 
 const POSITION_COLORS: Record<string, { bg: string; color: string }> = {
@@ -83,10 +84,14 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
   const [benchWarning, setBenchWarning] = useState<string | null>(null)
   const [navError, setNavError] = useState<string | null>(null)
   const [leaving, setLeaving] = useState(false)
+  // View-only coaches, and non-owners while the lineup is locked, can't edit
+  // (same rules as desktop; enforced by the database, migration 094).
+  const [access, setAccess] = useState<LineupAccess>(FULL_ACCESS)
+  const readOnly = access.readOnly
 
   /** Show new slots and queue the changed rows for saving. */
   function commitSlots(next: any[], changedIds: string[]) {
-    if (!changedIds.length) return
+    if (readOnly || !changedIds.length) return
     slotsRef.current = next
     setSlots(next)
     saver.markDirty(changedIds)
@@ -132,9 +137,11 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
   async function loadData() {
     const { data: gameData } = await supabase
       .from('games')
-      .select('*, season:seasons(team:teams(name, positions))')
+      .select('*, season:seasons(team_id, team:teams(name, positions, user_id))')
       .eq('id', params.id).single()
     setGame(gameData)
+    const acc = await loadLineupAccess(supabase, gameData)
+    setAccess(acc)
     const rawNotes = (gameData as any)?.notes ?? null
     notesRawRef.current = rawNotes
     try {
@@ -154,8 +161,8 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
       .eq('game_id', params.id)
       .order('batting_order', { ascending: true, nullsFirst: false })
 
-    // Auto-initialize from roster if no slots exist yet
-    if (!slotData?.length && gameData?.season_id) {
+    // Auto-initialize from roster if no slots exist yet (only coaches who can edit)
+    if (!slotData?.length && gameData?.season_id && !acc.readOnly) {
       const { data: rosterPlayers } = await supabase
         .from('players')
         .select('id, first_name, last_name, jersey_number, batting_pref_order, innings_target')
@@ -496,6 +503,14 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
                     color: saver.state.status === 'error' ? '#E87060' : undefined,
                     fontWeight: saver.state.status === 'error' ? 700 : 400,
                   }}>{saver.state.status === 'saved' ? '' : `· ${saver.state.status === 'error' ? '⚠ ' : ''}${saveLabel(saver.state)}`}</span>
+                  {accessBadge(access) && (
+                    <span style={{
+                      marginLeft: 8, fontSize: 10, fontWeight: 700, padding: '2px 7px',
+                      borderRadius: 4, background: 'rgba(232,160,32,0.15)',
+                      color: '#E8A020', border: '1px solid rgba(232,160,32,0.3)',
+                      letterSpacing: '0.04em',
+                    }}>{accessBadge(access)}</span>
+                  )}
                 </div>
               )}
             </div>
@@ -510,6 +525,7 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
 
           {/* Status + score row */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
+            {!readOnly && (<>
             <select
               value={game?.status ?? 'scheduled'}
               onChange={e => !statusSaving && saveStatus(e.target.value)}
@@ -624,6 +640,10 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
                 }}>✕</button>
               </div>
             )}
+            </>)}
+            {readOnly && game?.status === 'final' && gameScore && (
+              <span style={{ fontSize: '13px', fontWeight: 700, color: '#6DB875' }}>{gameScore.us}–{gameScore.them}</span>
+            )}
 
             <button onClick={() => setShowHelp(true)} style={{
               width: '22px', height: '22px', borderRadius: '50%',
@@ -648,10 +668,15 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
               ].filter(Boolean).join(' ')}</span>
               <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexShrink: 0 }}>
                 {(saver.state.status === 'error' || navError) && (
-                  <button onClick={async () => { setNavError(null); await saver.retry() }} style={{
+                  <button onClick={async () => {
+                    setNavError(null)
+                    // A refused (permission) change can't succeed on retry: reload to show the lineup as it is now
+                    if (isPermissionError(saver.state.error)) saver.discardAndReload()
+                    else await saver.retry()
+                  }} style={{
                     background: 'rgba(232,112,96,0.15)', border: '0.5px solid rgba(232,112,96,0.5)', color: '#E87060',
                     borderRadius: '5px', padding: '4px 10px', fontSize: '12px', fontWeight: 700, cursor: 'pointer',
-                  }}>Retry</button>
+                  }}>{isPermissionError(saver.state.error) ? 'Reload lineup' : 'Retry'}</button>
                 )}
                 {(navError || saveError) && (
                   <button aria-label="Dismiss" onClick={() => { setNavError(null); setSaveError(null) }} style={{
@@ -697,6 +722,7 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
 
           {/* Toolbar */}
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '12px' }}>
+            {!readOnly && (<>
             {/* Mode toggle */}
             <div style={{ display: 'flex', border: '0.5px solid var(--border-strong)',
               borderRadius: '4px', overflow: 'hidden' }}>
@@ -753,6 +779,7 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
               }}>
               ⎘ Copy previous
             </button>
+            </>)}
             <button
               onClick={() => window.print()}
               style={{
@@ -791,7 +818,7 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
         {/* ── POSITION PALETTE (sticky, paint mode only) ── */}
         <div style={{
           position: 'sticky', top: 0, zIndex: 20,
-          display: editorMode === 'paint' && viewMode === 'grid' ? 'flex' : 'none',
+          display: editorMode === 'paint' && viewMode === 'grid' && !readOnly ? 'flex' : 'none',
           background: 'var(--bg)',
           borderBottom: '0.5px solid var(--border-subtle)',
           padding: '8px 1rem 10px',
@@ -831,7 +858,7 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
             slots={slots}
             inningCount={inningCount}
             teamPositions={teamPositions}
-            readOnly={false}
+            readOnly={readOnly}
             onAssign={assignPosition}
             onSwap={swapPositions}
             onCopyInning={copyInningToAll}
@@ -940,7 +967,7 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
                     <span title={`Will miss ${target}-inning target`}
                       style={{ fontSize: '9px', color: '#E87060', lineHeight: 1, flexShrink: 0 }}>▲</span>
                   )}
-                  <button
+                  {!readOnly && <button
                     onClick={() => toggleAvailability(slot.id)}
                     title="Remove from lineup"
                     style={{
@@ -948,7 +975,7 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
                       border: '0.5px solid var(--border-strong)', background: 'transparent',
                       color: `rgba(var(--fg-rgb), 0.25)`, fontSize: '9px', cursor: 'pointer',
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    }}>–</button>
+                    }}>–</button>}
                 </div>
 
                 {/* Inning cells */}
@@ -963,7 +990,9 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
                       display: 'flex', justifyContent: 'center', padding: '3px 0' }}>
                       <button
                         aria-label={`${slot.player?.first_name ?? ''} ${slot.player?.last_name ?? ''}, inning ${i + 1}: ${pos ?? 'empty'}`}
+                        aria-disabled={readOnly || undefined}
                         onClick={() => {
+                          if (readOnly) return
                           if (editorMode === 'pick') {
                             setPickTarget({ slotId: slot.id, inningIndex: i })
                           } else {
@@ -1030,12 +1059,12 @@ export default function LineupBuilder({ params }: { params: { id: string } }) {
                         {player?.first_name[0]}. {player?.last_name}
                       </span>
                     </div>
-                    <button onClick={() => toggleAvailability(slot.id)}
+                    {!readOnly && <button onClick={() => toggleAvailability(slot.id)}
                       style={{ fontSize: '10px', padding: '2px 8px', borderRadius: '3px',
                         border: '0.5px solid var(--border-md)', background: 'transparent',
                         color: `rgba(var(--fg-rgb), 0.4)`, cursor: 'pointer' }}>
                       restore
-                    </button>
+                    </button>}
                   </div>
                 )
               })}

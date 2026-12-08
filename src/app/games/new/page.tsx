@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { createClient } from '../../../lib/supabase'
+import { describeChangeError } from '../../../lib/teamAccess'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 
@@ -113,7 +114,7 @@ export default function NewGamePage() {
       .single()
 
     if (gameErr || !game) {
-      setError(gameErr?.message ?? 'Failed to create game.')
+      setError(gameErr ? describeChangeError(gameErr, 'The game') : 'Failed to create game.')
       setSaving(false)
       return
     }

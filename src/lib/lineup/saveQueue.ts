@@ -42,6 +42,12 @@ export interface SaveQueue<E = unknown> {
   retry: () => Promise<boolean>
   hasPending: () => boolean
   getState: () => SaveState<E>
+  /**
+   * Drop unsaved changes and the error (used before reloading when the database
+   * refused them, e.g. the lineup was locked). A write already in flight still
+   * finishes; nothing new is written afterwards.
+   */
+  discard: () => void
   dispose: () => void
 }
 
@@ -136,6 +142,12 @@ export function createSaveQueue<Row, E = unknown>(opts: SaveQueueOptions<Row, E>
     retry: flush,
     hasPending: () => dirty.size > 0 || inFlight !== null,
     getState: state,
+    discard() {
+      cancelTimer()
+      dirty.clear()
+      error = null
+      emit()
+    },
     dispose() { disposed = true; cancelTimer() },
   }
 }

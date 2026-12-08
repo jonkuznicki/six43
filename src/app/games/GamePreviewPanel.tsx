@@ -8,6 +8,7 @@ import { formatTime } from '../../lib/formatTime'
 import { parseScore, gameResult } from '../../lib/parseScore'
 import GameEditButton from './[id]/GameEditButton'
 import BoxScoreInput from './[id]/BoxScoreInput'
+import { canDeleteGame, canEditGames, describeChangeError, type TeamRole } from '../../lib/teamAccess'
 
 const STATUS_LABEL: Record<string, { color: string; label: string }> = {
   scheduled:    { color: `rgba(var(--fg-rgb), 0.45)`, label: 'Scheduled' },
@@ -25,18 +26,25 @@ export default function GamePreviewPanel({
   inningsPerGame,
   teamName,
   onDeleted,
+  role,
 }: {
   game: any
   inningsPerGame: number
   teamName?: string
   onDeleted?: () => void
+  role: TeamRole | null
 }) {
   const supabase  = createClient()
   const router    = useRouter()
+  const canEdit   = canEditGames(role)
+  const canDelete = canDeleteGame(role, game)
   const [slots,          setSlots]          = useState<any[]>([])
   const [loading,        setLoading]        = useState(true)
   const [confirmDelete,  setConfirmDelete]  = useState(false)
   const [deleting,       setDeleting]       = useState(false)
+  const [deleteError,    setDeleteError]    = useState<string | null>(null)
+
+  useEffect(() => { setConfirmDelete(false); setDeleteError(null) }, [game.id])
 
   useEffect(() => {
     setLoading(true)
@@ -92,8 +100,13 @@ export default function GamePreviewPanel({
 
   async function deleteGame() {
     setDeleting(true)
+    setDeleteError(null)
     const { error } = await supabase.from('games').delete().eq('id', game.id)
-    if (error) { setDeleting(false); return }
+    if (error) {
+      setDeleting(false); setConfirmDelete(false)
+      setDeleteError(describeChangeError(error, 'The game'))
+      return
+    }
     onDeleted?.()
     router.refresh()
   }
@@ -220,6 +233,7 @@ export default function GamePreviewPanel({
           inningCount={inningCount}
           teamName={teamName ?? 'Us'}
           opponent={game.opponent ?? 'Opponent'}
+          readOnly={!canEdit}
         />
       )}
 
@@ -247,9 +261,9 @@ export default function GamePreviewPanel({
             🖨 Print
           </Link>
         )}
-        <GameEditButton game={game} />
+        {canEdit && <GameEditButton game={game} canDelete={canDelete} />}
         <div style={{ flex: 1 }} />
-        {confirmDelete ? (
+        {!canDelete ? null : confirmDelete ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <span style={{ fontSize: '12px', color: `rgba(var(--fg-rgb), 0.45)` }}>Delete this game?</span>
             <button onClick={deleteGame} disabled={deleting} style={{
@@ -271,6 +285,9 @@ export default function GamePreviewPanel({
           }}>Delete game</button>
         )}
       </div>
+      {deleteError && (
+        <div role="alert" style={{ fontSize: '12px', color: '#E87060', marginTop: '8px' }}>{deleteError}</div>
+      )}
     </div>
   )
 }
