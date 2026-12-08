@@ -112,7 +112,14 @@ refusals.
 1. Backup/verify per runbook §2 (B1). Confirm PITR or a fresh backup.
 2. **Dress rehearsal** of 094 + 095 on a restored copy of the latest backup (as for 093): apply
    with `SET LOCAL lock_timeout = '5s'`, run post-checks, the cascade/role smoke tests and the
-   rollback, then re-apply.
+   rollback, then re-apply. **Done 2026-12-08, all phases PASS** on the 2026-12-07 production
+   backup (restore 75/75 tables; 093 applied first, as the backup predates it): 095 then 094 in
+   release order; 85 role/bypass/cascade/swap tests at each stage (093 only, 095 only, 094 only,
+   both); lock-timeout abort; both rollback orders return the exact earlier catalog; re-apply and
+   double-apply identical; all public+auth data byte-identical afterwards. Each file was sent as
+   one query, as the SQL Editor does; no migration-history table is needed.
+   Restores of production backups need `verify_restore.sh` from `d065d46` (Auth v2.199.0 pin,
+   branch `chore/restore-auth-version`, not yet on `main`).
 3. Open and merge the PR (CI applies every migration from scratch and runs the local-DB suites).
 4. **Apply 095** to production (SQL Editor, in `BEGIN … COMMIT` with a 5-second lock timeout).
    It only adds a function; the deployed app doesn't use it yet.
