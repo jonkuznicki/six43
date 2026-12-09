@@ -16,6 +16,10 @@ import { describeWriteError, isPermissionError } from '../../../../../lib/lineup
 import { loadLineupAccess } from '../../../../../lib/lineup/permissions'
 import { leaveMessage, saveThenNavigate, startGame } from '../../../../../lib/lineup/navigation'
 import { useLeaveGuard } from '../../../../../lib/lineup/leaveGuard'
+import { describeChangeError } from '../../../../../lib/teamAccess'
+import { ConfirmDialog } from '../../../../../components/ui/ConfirmDialog'
+import type { MenuEntry } from '../../../../../components/ui/Menu'
+import { LineupHeader, LineupToolbar } from './LineupHeader'
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -149,6 +153,13 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
   // 500 ms after the last edit, before navigation, and when the page is hidden.
   const saver = useLineupSaver({ client: supabase, getSlots: () => slotsRef.current, delayMs: 500 })
   const [navError, setNavError] = useState<string | null>(null)
+  // A game-level change (status, location, innings, lock, delete) the database refused or that failed
+  const [gameError, setGameError] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [editOpen, setEditOpen] = useState(false)
+  // Show "Saved" in the header only after this visit has saved something
+  const [savedOnce, setSavedOnce] = useState(false)
+  useEffect(() => { if (saver.state.status !== 'saved') setSavedOnce(true) }, [saver.state.status])
   const [leaving, setLeaving] = useState(false)
 
   useEffect(() => { loadData() }, [])
@@ -489,7 +500,8 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
   async function toggleLock() {
     const newLocked = !locked
     setLocked(newLocked)
-    await supabase.from('games').update({ locked: newLocked }).eq('id', params.id)
+    const { error } = await supabase.from('games').update({ locked: newLocked }).eq('id', params.id)
+    if (error) { setLocked(!newLocked); setGameError(describeChangeError(error, 'The lock')) }
   }
 
   // ── Position assignment ───────────────────────────────────────────────────
@@ -690,16 +702,24 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
 
   async function deleteGame() {
     setDeleting(true)
+    setDeleteError(null)
     const { error } = await supabase.from('games').delete().eq('id', params.id)
-    if (error) { setDeleting(false); return }
+    if (error) { setDeleting(false); setDeleteError(describeChangeError(error, 'The game')); return }
     router.push('/games')
   }
 
   async function saveStatus(newStatus: string) {
+    const prev = game?.status
     setStatusSaving(true)
+    setGameError(null)
     setGame((g: any) => ({ ...g, status: newStatus }))
-    await supabase.from('games').update({ status: newStatus }).eq('id', params.id)
+    const { error } = await supabase.from('games').update({ status: newStatus }).eq('id', params.id)
     setStatusSaving(false)
+    if (error) {
+      setGame((g: any) => ({ ...g, status: prev }))
+      setGameError(describeChangeError(error, 'The game status'))
+      return
+    }
     if (newStatus === 'final') {
       setPlayerNoteInputs({})
       setShowPlayerNotes(true)
@@ -707,9 +727,14 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
   }
 
   async function toggleLocation() {
-    const next = game?.location === 'Home' ? 'Away' : 'Home'
+    const prev = game?.location ?? null
+    const next = prev === 'Home' ? 'Away' : 'Home'
     setGame((g: any) => ({ ...g, location: next }))
-    await supabase.from('games').update({ location: next }).eq('id', params.id)
+    const { error } = await supabase.from('games').update({ location: next }).eq('id', params.id)
+    if (error) {
+      setGame((g: any) => ({ ...g, location: prev }))
+      setGameError(describeChangeError(error, 'Home / Away'))
+    }
   }
 
   async function savePlayerNotes() {
@@ -820,7 +845,11 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
     const next = Math.min(9, Math.max(6, cur + delta))
     if (next === cur) return
     setGame((g: any) => ({ ...g, innings_played: next }))
-    await supabase.from('games').update({ innings_played: next }).eq('id', params.id)
+    const { error } = await supabase.from('games').update({ innings_played: next }).eq('id', params.id)
+    if (error) {
+      setGame((g: any) => ({ ...g, innings_played: cur }))
+      setGameError(describeChangeError(error, 'The number of innings'))
+    }
   }
 
   // ── Keyboard handling ─────────────────────────────────────────────────────
@@ -829,6 +858,8 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
     function onKey(e: KeyboardEvent) {
       // Ignore when typing in an input/select
       if (['INPUT','SELECT','TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return
+      // ...or when a menu or dialog has focus (they handle their own keys)
+      if ((e.target as HTMLElement)?.closest?.('[role="menu"],[role="dialog"],[role="alertdialog"]')) return
 
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === 'z') { e.preventDefault(); undo(); return }
       if ((e.metaKey || e.ctrlKey) && (e.key === 'y' || (e.shiftKey && e.key === 'z'))) { e.preventDefault(); redo(); return }
@@ -1004,6 +1035,28 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
   )
   const tipVisible = showTip
 
+  /** One inning's state; the grid header ✓ and the toolbar summary use the same rule. */
+  function inningState(ii: number) {
+    const counts: Record<string, number> = {}
+    for (const s of activeSlots) {
+      const p = (s.inning_positions ?? [])[ii]
+      if (p) counts[p] = (counts[p] ?? 0) + 1
+    }
+    const hasDupe = Object.entries(counts).some(([pos, v]) => pos !== 'Bench' && v > 1)
+    const unassignedCount = activeSlots.filter(s => !(s.inning_positions ?? [])[ii]).length
+    const benchCount = counts['Bench'] ?? 0
+    const benchOver = benchPerInning > 0 && benchCount > benchPerInning
+    const isComplete = activeSlots.length > 0 && unassignedCount === 0 && !hasDupe && !benchOver
+    return { hasDupe, benchOver, isComplete }
+  }
+  const inningStates = innings.map(inningState)
+  const progress = {
+    complete: inningStates.filter(x => x.isComplete).length,
+    total: inningCount,
+    issues: inningStates.filter(x => x.hasDupe || x.benchOver).length,
+    hasPlayers: activeSlots.length > 0,
+  }
+
   const gameDate = game?.game_date
     ? new Date(game.game_date + 'T12:00:00').toLocaleDateString('en-US', {
         weekday: 'short', month: 'short', day: 'numeric',
@@ -1020,6 +1073,36 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
     )
   }
 
+  /** ⋯ menu entries. Staff who can't edit (view-only, or locked by the owner) get none. */
+  function lineupMenu(): MenuEntry[] {
+    if (readOnly) return []
+    const loc = game?.location
+    const entries: MenuEntry[] = [
+      { kind: 'label', label: 'Lineup' },
+      { kind: 'item', label: 'Copy from another game…', sub: 'Full lineup or batting order only', onSelect: () => { void openCopy() } },
+      { kind: 'item', label: 'Clear lineup…', onSelect: () => setConfirmClear(true) },
+      { kind: 'divider' },
+      { kind: 'label', label: 'Game' },
+      {
+        kind: 'item',
+        label: loc === 'Home' ? 'Switch to Away' : 'Switch to Home',
+        sub: loc === 'Home' || loc === 'Away' ? `Currently ${loc}` : 'Home / Away not set',
+        onSelect: () => { void toggleLocation() },
+      },
+    ]
+    if (isOwner) {
+      entries.push(
+        { kind: 'item', label: 'Edit game details…', sub: 'Opponent, date, time, location', onSelect: () => setEditOpen(true) },
+        locked
+          ? { kind: 'item', label: 'Unlock lineup', sub: 'Staff can edit positions again', onSelect: () => { void toggleLock() } }
+          : { kind: 'item', label: 'Lock lineup', sub: 'Staff can’t change positions until you unlock', onSelect: () => { void toggleLock() } },
+        { kind: 'divider' },
+        { kind: 'item', label: 'Delete game…', danger: true, onSelect: () => { setDeleteError(null); setConfirmDelete(true) } },
+      )
+    }
+    return entries
+  }
+
   // ── JSX ───────────────────────────────────────────────────────────────────
 
   return (
@@ -1030,225 +1113,97 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
       overflow: 'hidden',
     }}>
 
-      {/* ─── TOP BAR ─── */}
-      <div style={{
-        background: NAVY, display: 'flex', alignItems: 'center',
-        gap: 12, padding: '0 16px', height: 48, flexShrink: 0,
-      }}>
-        <a href="/games" data-leave-handler="page" onClick={e => { e.preventDefault(); void leaveTo('/games') }}
-          style={{ color: 'rgba(255,255,255,0.4)', textDecoration: 'none', fontSize: 13 }}>
-          ← Games
-        </a>
-        <div style={{ width: 1, height: 20, background: 'rgba(255,255,255,0.1)', flexShrink: 0 }} />
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
-          {prevGameId ? (
-            <a href={`/games/${prevGameId}/lineup/desktop`} data-leave-handler="page"
-              onClick={e => { e.preventDefault(); void leaveTo(`/games/${prevGameId}/lineup/desktop`, { fullLoad: true }) }}
-              title="Previous game"
-              style={{ color: 'rgba(255,255,255,0.55)', textDecoration: 'none', fontSize: 18, lineHeight: 1, flexShrink: 0, padding: '0 2px' }}>
-              ‹
-            </a>
-          ) : (
-            <span style={{ color: 'rgba(255,255,255,0.15)', fontSize: 18, lineHeight: 1, flexShrink: 0, padding: '0 2px' }}>‹</span>
-          )}
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <span style={{ fontWeight: 700, fontSize: 14, color: '#fff' }}>
-              vs {game?.opponent}
-            </span>
-            <span style={{ color: 'rgba(255,255,255,0.38)', fontSize: 12, marginLeft: 10 }}>
-              {gameDate}{game?.game_time ? ` · ${formatTime(game.game_time)}` : ''}
-            </span>
-            {/* Lineup save status: shown only while saving or after a failure */}
-            <span aria-live="polite" style={{
-              fontSize: 12, marginLeft: 8, whiteSpace: 'nowrap',
-              color: saver.state.status === 'error' ? '#E87060' : 'rgba(255,255,255,0.45)',
-              fontWeight: saver.state.status === 'error' ? 700 : 400,
-            }}>
-              {saver.state.status === 'saved' ? '' : saver.state.status === 'error' ? `· ⚠ ${saveLabel(saver.state)}` : `· ${saveLabel(saver.state)}`}
-            </span>
-            {readOnly && (
-              <span style={{
-                marginLeft: 10, fontSize: 10, fontWeight: 700, padding: '2px 7px',
-                borderRadius: 4, background: 'rgba(232,160,32,0.15)',
-                color: '#E8A020', border: '1px solid rgba(232,160,32,0.3)',
-                letterSpacing: '0.04em',
-              }}>{locked && !isOwner ? '🔒 LOCKED' : 'VIEW ONLY'}</span>
-            )}
-          </div>
-          {nextGameId ? (
-            <a href={`/games/${nextGameId}/lineup/desktop`} data-leave-handler="page"
-              onClick={e => { e.preventDefault(); void leaveTo(`/games/${nextGameId}/lineup/desktop`, { fullLoad: true }) }}
-              title="Next game"
-              style={{ color: 'rgba(255,255,255,0.55)', textDecoration: 'none', fontSize: 18, lineHeight: 1, flexShrink: 0, padding: '0 2px' }}>
-              ›
-            </a>
-          ) : (
-            <span style={{ color: 'rgba(255,255,255,0.15)', fontSize: 18, lineHeight: 1, flexShrink: 0, padding: '0 2px' }}>›</span>
-          )}
-        </div>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
-          {!readOnly && (<>
-          {/* Innings control */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-            <button
-              onClick={() => changeInnings(-1)}
-              disabled={inningCount <= 6}
-              style={topBtn(inningCount > 6)}
-              title="Fewer innings"
-            >−</button>
-            <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)', minWidth: 44, textAlign: 'center', fontWeight: 600 }}>
-              {inningCount} inn
-            </span>
-            <button
-              onClick={() => changeInnings(1)}
-              disabled={inningCount >= 9}
-              style={topBtn(inningCount < 9)}
-              title="More innings"
-            >+</button>
-          </div>
-          <div style={{ width: 1, height: 20, background: 'rgba(255,255,255,0.1)' }} />
-          <button onClick={undo} disabled={!history.length} title="Undo (⌘Z)" style={topBtn(!!history.length)}>
-            ↩
-          </button>
-          <button onClick={redo} disabled={!future.length} title="Redo (⌘⇧Z)" style={topBtn(!!future.length)}>
-            ↪
-          </button>
-          <div style={{ width: 1, height: 20, background: 'rgba(255,255,255,0.1)' }} />
-          {confirmClear ? (
-            <>
-              <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)' }}>Clear all positions?</span>
-              <button onClick={clearLineup} style={{ ...topBtn(true), color: '#E87060' }}>Yes, clear</button>
-              <button onClick={() => setConfirmClear(false)} style={topBtn(true)}>Cancel</button>
-            </>
-          ) : (
-            <button onClick={() => setConfirmClear(true)} style={topBtn(true)}>Clear lineup</button>
-          )}
-          <button onClick={openCopy} style={topBtn(true)}>Copy from…</button>
-          <button
-            onClick={toggleLocation}
-            title="Toggle Home / Away"
-            style={{
-              ...topBtn(true),
-              color: game?.location === 'Away' ? '#E8A020' : game?.location === 'Home' ? '#6DB875' : 'rgba(255,255,255,0.55)',
-            }}
-          >
-            {game?.location === 'Away' ? 'Away' : game?.location === 'Home' ? 'Home' : 'H/A'}
-          </button>
-          {isOwner && game && <GameEditButton game={game} />}
-          {isOwner && (
-            <button
-              onClick={toggleLock}
-              title={locked ? 'Unlock lineup for editing by all staff' : 'Lock lineup to prevent changes by staff'}
-              style={{
-                ...topBtn(true),
-                color: locked ? '#E87060' : 'rgba(255,255,255,0.55)',
-                border: locked ? '1px solid rgba(232,112,96,0.4)' : 'none',
-              }}
-            >
-              {locked ? '🔒 Locked' : '🔓 Lock'}
-            </button>
-          )}
-          </>)}
-          <a
-            href={`/games/${params.id}/print`}
-            onClick={() => { void flushAll() }}
-            target="_blank" rel="noopener noreferrer"
-            style={{ ...topBtn(true) as any, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
-          >
-            🖨 Print
-          </a>
-          {/* View toggle */}
-          <div style={{ display: 'flex', borderRadius: 5, border: '1px solid rgba(255,255,255,0.12)', overflow: 'hidden', flexShrink: 0 }}>
-            <button
-              onClick={() => setViewMode('grid')}
-              style={{
-                padding: '5px 10px', fontSize: 12, border: 'none', cursor: 'pointer',
-                borderRight: '1px solid rgba(255,255,255,0.12)',
-                background: viewMode === 'grid'  ? 'rgba(255,255,255,0.15)' : 'transparent',
-                color:      viewMode === 'grid'  ? 'rgba(255,255,255,0.9)'  : 'rgba(255,255,255,0.4)',
-                fontWeight: viewMode === 'grid'  ? 600 : 400,
-              }}
-            >Grid</button>
-            <button
-              onClick={() => setViewMode('field')}
-              style={{
-                padding: '5px 10px', fontSize: 12, border: 'none', cursor: 'pointer',
-                background: viewMode === 'field' ? 'rgba(255,255,255,0.15)' : 'transparent',
-                color:      viewMode === 'field' ? 'rgba(255,255,255,0.9)'  : 'rgba(255,255,255,0.4)',
-                fontWeight: viewMode === 'field' ? 600 : 400,
-              }}
-            >⚾ Field</button>
-          </div>
-          {!readOnly && (<>
-          <div style={{ width: 1, height: 20, background: 'rgba(255,255,255,0.1)' }} />
-          {/* Status dropdown */}
-          {(() => {
-            const status = game?.status ?? 'scheduled'
-            const statusStyles: Record<string, { color: string; border: string }> = {
-              scheduled:    { color: 'rgba(255,255,255,0.7)', border: 'rgba(255,255,255,0.25)' },
-              lineup_ready: { color: '#80B0E8',               border: '#80B0E8' },
-              in_progress:  { color: '#E8A020',               border: '#E8A020' },
-              final:        { color: '#6DB875',               border: '#6DB875' },
+      {/* ─── HEADER + TOOLBAR ─── */}
+      <LineupHeader
+        opponent={game?.opponent ?? ''}
+        dateLabel={gameDate}
+        timeLabel={game?.game_time ? formatTime(game.game_time) : ''}
+        location={game?.location ?? null}
+        status={game?.status}
+        canChangeStatus={!readOnly}
+        statusSaving={statusSaving}
+        onStatusChange={v => { if (!statusSaving) void saveStatus(v) }}
+        backHref="/games"
+        prevHref={prevGameId ? `/games/${prevGameId}/lineup/desktop` : null}
+        nextHref={nextGameId ? `/games/${nextGameId}/lineup/desktop` : null}
+        onNavigate={(href, opts) => { void leaveTo(href, opts) }}
+        save={{ status: saver.state.status, label: saveLabel(saver.state) }}
+        showSaved={savedOnce}
+        canEdit={!readOnly}
+        canUndo={history.length > 0}
+        canRedo={future.length > 0}
+        onUndo={undo}
+        onRedo={redo}
+        printHref={`/games/${params.id}/print`}
+        onPrint={() => { void flushAll() }}
+        primary={!readOnly && (game?.status === 'scheduled' || game?.status === 'lineup_ready' || game?.status === 'in_progress')
+          ? {
+              label: game?.status === 'in_progress' ? '▶ In Game' : '▶ Play Game',
+              href: `/games/${params.id}/in-game`,
+              onClick: () => { void playGame() },
+              busy: leaving,
+              tone: game?.status === 'in_progress' ? 'live' : 'go',
             }
-            const s = statusStyles[status] ?? statusStyles.scheduled
-            return (
-              <select
-                value={status}
-                onChange={e => !statusSaving && saveStatus(e.target.value)}
-                disabled={statusSaving}
-                style={{
-                  padding: '5px 8px', borderRadius: 5,
-                  border: `1px solid ${s.border}`,
-                  background: '#0d2240',
-                  color: s.color,
-                  fontSize: 12, fontWeight: 700, cursor: 'pointer',
-                  opacity: statusSaving ? 0.6 : 1, flexShrink: 0,
-                }}
-              >
-                <option value="scheduled">Scheduled</option>
-                <option value="lineup_ready">Lineup Ready</option>
-                <option value="in_progress">In Game</option>
-                <option value="final">Final</option>
-              </select>
-            )
-          })()}
-          {/* Play Game button — visible when status is scheduled or lineup_ready */}
-          {(game?.status === 'scheduled' || game?.status === 'lineup_ready' || game?.status === 'in_progress') && (
-            <a
-              href={`/games/${params.id}/in-game`} data-leave-handler="page"
-              onClick={e => { e.preventDefault(); void playGame() }}
-              aria-disabled={leaving}
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: 4,
-                opacity: leaving ? 0.6 : 1,
-                padding: '5px 12px', borderRadius: 5, fontSize: 12, fontWeight: 700,
-                textDecoration: 'none', flexShrink: 0,
-                background: game?.status === 'in_progress' ? 'rgba(232,160,32,0.2)' : 'rgba(109,184,117,0.15)',
-                border: game?.status === 'in_progress' ? '1px solid rgba(232,160,32,0.5)' : '1px solid rgba(109,184,117,0.4)',
-                color: game?.status === 'in_progress' ? '#E8A020' : '#6DB875',
-              }}
-            >
-              {game?.status === 'in_progress' ? '▶ In Game' : '▶ Play Game'}
-            </a>
-          )}
-          {isOwner && <div style={{ width: 1, height: 20, background: 'rgba(255,255,255,0.1)' }} />}
-          {/* Only the owner can delete a game (enforced by the database) */}
-          {!isOwner ? null : confirmDelete ? (
-            <>
-              <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)' }}>Delete this game?</span>
-              <button onClick={deleteGame} disabled={deleting} style={{ ...topBtn(true), color: '#E87060' }}>
-                {deleting ? 'Deleting…' : 'Yes, delete'}
-              </button>
-              <button onClick={() => setConfirmDelete(false)} style={topBtn(true)}>Cancel</button>
-            </>
-          ) : (
-            <button onClick={() => setConfirmDelete(true)} style={{ ...topBtn(true), color: 'rgba(255,255,255,0.3)' }}>
-              Delete
-            </button>
-          )}
-          </>)}
+          : null}
+        menu={lineupMenu()}
+      />
+      <LineupToolbar
+        viewMode={viewMode}
+        onViewMode={setViewMode}
+        innings={inningCount}
+        canEditInnings={!readOnly}
+        onInnings={d => { void changeInnings(d) }}
+        progress={progress}
+        badge={readOnly
+          ? { text: locked && !isOwner ? '🔒 LOCKED' : 'VIEW ONLY', tone: 'warn' }
+          : locked && isOwner ? { text: '🔒 Locked for staff', tone: 'info' } : null}
+      />
+
+      {/* ─── GAME CHANGE REFUSED / FAILED ─── */}
+      {gameError && (
+        <div role="alert" style={{
+          background: 'rgba(232,112,96,0.09)', borderBottom: '1px solid rgba(232,112,96,0.3)',
+          padding: '7px 16px', display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0,
+        }}>
+          <span style={{ fontSize: 13, color: '#E87060' }}>⚠ {gameError}</span>
+          <div style={{ flex: 1 }} />
+          <button onClick={() => setGameError(null)} aria-label="Dismiss" style={{
+            background: 'none', border: 'none', color: '#E87060', cursor: 'pointer',
+            fontSize: 16, lineHeight: 1, padding: '0 4px', flexShrink: 0,
+          }}>×</button>
         </div>
-      </div>
+      )}
+
+      {confirmClear && (
+        <ConfirmDialog
+          title="Clear the lineup?"
+          body="This removes every position in every inning. You can undo it."
+          confirmLabel="Yes, clear"
+          onConfirm={clearLineup}
+          onCancel={() => setConfirmClear(false)}
+        />
+      )}
+      {confirmDelete && (
+        <ConfirmDialog
+          title="Delete this game?"
+          body="The game and its lineup are deleted for everyone on the team. This can’t be undone."
+          confirmLabel="Delete game"
+          busyLabel="Deleting…"
+          busy={deleting}
+          danger
+          error={deleteError}
+          onConfirm={() => { void deleteGame() }}
+          onCancel={() => { setConfirmDelete(false); setDeleteError(null) }}
+        />
+      )}
+      {editOpen && game && (
+        <GameEditButton
+          game={game}
+          initiallyOpen
+          onClose={() => setEditOpen(false)}
+          onSaved={fields => setGame((g: any) => (g ? { ...g, ...fields } : g))}
+        />
+      )}
 
       {/* ─── BOX SCORE (final games) ─── */}
       {game?.status === 'final' && (
@@ -1307,7 +1262,7 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
             ['1', 'Mark absent players', 'Use the ✕ next to any player who isn\'t at the game'],
             ['2', 'Click cells to select', 'Click a cell to select it — nothing changes yet. Shift+click to select a range in the same row.'],
             ['3', 'Fill with a position', 'Click a position button (or press its shortcut key) to fill all selected cells at once'],
-            ['4', 'Set status', 'Click Lineup Ready in the top-right when done, or Final after the game'],
+            ['4', 'Set status', 'Change the status next to the game date to Lineup Ready when done, or Final after the game'],
           ].map(([n, label, tip]) => (
             <div key={n} style={{ display: 'flex', alignItems: 'center', gap: 6 }} title={tip}>
               <span style={{
@@ -1425,17 +1380,7 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
                 <th style={gHdr}>#</th>
                 <th style={{ ...gHdr, textAlign: 'left', paddingLeft: 8 }}>Player <span style={{ fontSize: 8, opacity: 0.4, fontWeight: 400 }}>drag to reorder</span></th>
                 {innings.map(ii => {
-                  // Per-inning validation indicators
-                  const counts: Record<string, number> = {}
-                  for (const s of activeSlots) {
-                    const p = (s.inning_positions ?? [])[ii]
-                    if (p) counts[p] = (counts[p] ?? 0) + 1
-                  }
-                  const hasDupe = Object.entries(counts).some(([pos, v]) => pos !== 'Bench' && v > 1)
-                  const unassignedCount = activeSlots.filter(s => !(s.inning_positions ?? [])[ii]).length
-                  const benchCount = counts['Bench'] ?? 0
-                  const benchOver = benchPerInning > 0 && benchCount > benchPerInning
-                  const isComplete = activeSlots.length > 0 && unassignedCount === 0 && !hasDupe && !benchOver
+                  const { isComplete } = inningStates[ii]
                   const colSelected = activeSlots.length > 0 && activeSlots.every((_, si) => selectedCells.has(`${si}-${ii}`))
                   const colCopied = activeSlots.length > 0 && activeSlots.every((_, si) => copiedKeys.has(`${si}-${ii}`))
                   return (
@@ -2291,16 +2236,6 @@ export default function DesktopLineupEditor({ params }: { params: { id: string }
 }
 
 // ── Style constants ───────────────────────────────────────────────────────────
-
-function topBtn(active: boolean): React.CSSProperties {
-  return {
-    padding: '5px 10px', borderRadius: 5, border: 'none',
-    cursor: active ? 'pointer' : 'not-allowed',
-    background: 'rgba(255,255,255,0.08)',
-    color: active ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.2)',
-    fontSize: 12, fontWeight: 500, flexShrink: 0,
-  }
-}
 
 const secLabel: React.CSSProperties = {
   padding: '0 10px 6px',

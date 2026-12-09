@@ -8,98 +8,86 @@ import ScrollToToday from './ScrollToToday'
 import { formatTime } from '../../lib/formatTime'
 import { parseScore, gameResult } from '../../lib/parseScore'
 import type { TeamRole } from '../../lib/teamAccess'
+import { PrintIcon, TrophyIcon } from '../../components/ui/icons'
+import css from './games.module.css'
 
 // ── Compact game row for the desktop left panel ────────────────────────────────
 
-const STATUS_DOT: Record<string, string> = {
-  lineup_ready: '#80B0E8',
-  in_progress:  '#4B9CD3',
-  final:        '#6DB875',
+/** Status shown on a row; scheduled games need no label (the date says it). */
+const ROW_STATUS: Record<string, { tone: string; label: string }> = {
+  lineup_ready: { tone: 'info', label: 'Ready' },
+  in_progress:  { tone: 'warn', label: 'Live' },
 }
 
-function formatDate(d: string) {
-  return new Date(d + 'T12:00:00').toLocaleDateString('en-US', {
-    weekday: 'short', month: 'short', day: 'numeric',
-  })
+function dateParts(d: string) {
+  const date = new Date(d + 'T12:00:00')
+  return {
+    month:   date.toLocaleDateString('en-US', { month: 'short' }),
+    day:     date.getDate(),
+    weekday: date.toLocaleDateString('en-US', { weekday: 'short' }),
+    full:    date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }),
+  }
 }
 
 function GameListRow({
   game,
   selected,
   onSelect,
+  inTournament,
 }: {
   game: any
   selected: boolean
   onSelect: (g: any) => void
+  inTournament?: boolean
 }) {
   const isPlaceholder  = !!game.is_placeholder
   const today          = new Date().toISOString().split('T')[0]
   const isStale        = isPlaceholder && game.game_date < today
-  const dotColor       = STATUS_DOT[game.status]
   const isPrintable    = game.status === 'lineup_ready'
   const isFinal        = game.status === 'final'
   const score          = isFinal ? parseScore(game.notes) : null
   const result         = score ? gameResult(score) : null
-  const resultColor    = result === 'W' ? '#6DB875' : result === 'L' ? '#E87060' : `rgba(var(--fg-rgb), 0.45)`
+  const status         = ROW_STATUS[game.status]
+  const when           = dateParts(game.game_date)
+  const opponent       = isPlaceholder ? game.opponent : `vs ${game.opponent}`
+  const time           = game.game_time ? formatTime(game.game_time) : null
+  const meta = [when.weekday, time, game.location || null].filter(Boolean).join(' · ')
+  const spoken = score
+    ? `, final ${score.us}–${score.them} (${result})`
+    : status ? `, ${status.label}` : isFinal ? ', final' : ''
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '2px', marginBottom: '2px' }}>
+    <div className={css.rowWrap} data-in-tournament={inTournament || undefined}>
       <button
+        type="button"
         onClick={() => onSelect(game)}
-        style={{
-          flex: 1, minWidth: 0, textAlign: 'left', cursor: 'pointer',
-          border: 'none', padding: '9px 10px', borderRadius: '8px',
-          background: selected ? 'rgba(75,156,211,0.1)' : 'transparent',
-          display: 'flex', alignItems: 'center', gap: '8px',
-          transition: 'background 0.12s',
-          opacity: isFinal ? 0.75 : 1,
-        }}
+        className={css.row}
+        aria-pressed={selected}
+        data-final={isFinal || undefined}
+        aria-label={`${opponent}, ${when.full}${time ? ', ' + time : ''}${spoken}${isStale ? ', needs a swap' : ''}`}
       >
-        {/* Status / result indicator */}
-        {result ? (
-          <span style={{
-            fontSize: '10px', fontWeight: 800, color: resultColor,
-            width: '12px', textAlign: 'center', flexShrink: 0,
-          }}>
-            {result}
+        <span className={css.dateChip} aria-hidden="true">
+          <span className={css.chipMonth}>{when.month}</span>
+          <span className={css.chipDay}>{when.day}</span>
+        </span>
+
+        <span className={css.rowText} aria-hidden="true">
+          <span className={css.opponent}>
+            {opponent}
+            {isStale && <span className={css.warnMark} title="Placeholder needs a swap">⚠</span>}
           </span>
-        ) : (
-          <div style={{
-            width: '6px', height: '6px', borderRadius: '50%', flexShrink: 0,
-            background: dotColor ?? (selected ? 'var(--accent)' : `rgba(var(--fg-rgb), 0.18)`),
-          }} />
-        )}
+          <span className={css.rowMeta}>{meta}</span>
+        </span>
 
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{
-            fontSize: '13px', fontWeight: selected ? 600 : 400,
-            color: selected ? 'var(--fg)' : `rgba(var(--fg-rgb), 0.75)`,
-            whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-          }}>
-            {isPlaceholder ? game.opponent : `vs ${game.opponent}`}
-            {isStale && (
-              <span style={{ marginLeft: '5px', fontSize: '10px', color: '#E87060' }}>⚠</span>
-            )}
-          </div>
-          <div style={{ fontSize: '11px', color: `rgba(var(--fg-rgb), 0.35)`, marginTop: '1px' }}>
-            {formatDate(game.game_date)}
-            {game.game_time ? ` · ${formatTime(game.game_time)}` : ''}
-          </div>
-        </div>
-
-        {/* Score for final games */}
-        {score && (
-          <span style={{
-            fontSize: '12px', fontWeight: 700, flexShrink: 0,
-            color: resultColor,
-          }}>
-            {score.us}–{score.them}
-          </span>
-        )}
-
-        {selected && !score && (
-          <span style={{ color: 'var(--accent)', fontSize: '14px', flexShrink: 0 }}>›</span>
-        )}
+        <span className={css.rowStatus} aria-hidden="true">
+          {score ? (
+            <span className={css.result} data-result={result}>{result} {score.us}–{score.them}</span>
+          ) : status ? (
+            <span className="ui-pill" data-tone={status.tone}>{status.label}</span>
+          ) : isFinal ? (
+            <span className="ui-pill" data-tone="good">Final</span>
+          ) : null}
+        </span>
       </button>
 
       {/* Print shortcut — only for lineup_ready games */}
@@ -109,15 +97,10 @@ function GameListRow({
           target="_blank"
           rel="noopener noreferrer"
           title="Print lineup"
-          style={{
-            flexShrink: 0, width: '28px', height: '28px', borderRadius: '6px',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            textDecoration: 'none', fontSize: '13px',
-            color: `rgba(var(--fg-rgb), 0.35)`,
-            background: 'transparent',
-          }}
+          aria-label={`Print lineup: ${opponent}`}
+          className={css.printLink}
         >
-          🖨
+          <PrintIcon size={18} />
         </Link>
       )}
     </div>
@@ -181,18 +164,14 @@ export default function GamesDesktopLayout({
 
       return (
         <div key={g.id}>
+          {/* "Earlier" label above past games */}
+          {idx === 0 && firstUpcomingIdx !== 0 && (
+            <div className={css.listLabel}>Earlier</div>
+          )}
+
           {/* "Upcoming" section label */}
           {idx === firstUpcomingIdx && (
-            <div
-              id={forDesktop ? 'today-anchor-desktop' : 'today-anchor'}
-              style={{
-                fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em',
-                textTransform: 'uppercase', color: `rgba(var(--fg-rgb), 0.3)`,
-                marginBottom: '4px',
-                marginTop: idx > 0 ? '1rem' : 0,
-                padding: forDesktop ? '0 10px' : '0',
-              }}
-            >
+            <div id={forDesktop ? 'today-anchor-desktop' : 'today-anchor'} className={css.listLabel}>
               Upcoming
             </div>
           )}
@@ -201,24 +180,19 @@ export default function GamesDesktopLayout({
           {showTournamentHeader && tournament && (
             <Link href={`/tournaments/${g.tournament_id}`} style={{ textDecoration: 'none', display: 'block' }}>
               {forDesktop ? (
-                <div style={{
-                  fontSize: '10px', fontWeight: 700, color: 'var(--accent)',
-                  textTransform: 'uppercase', letterSpacing: '0.07em',
-                  padding: '6px 10px 2px',
-                  marginTop: idx > 0 ? '0.5rem' : 0,
-                }}>
-                  🏆 {tournament.name}
-                </div>
+                <span className={css.tournament}>
+                  <TrophyIcon size={15} /> {tournament.name}
+                </span>
               ) : (
                 <div style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                   padding: '8px 12px',
                   borderRadius: '8px 8px 0 0',
                   marginTop: idx > 0 ? '0.5rem' : 0,
-                  background: 'rgba(75,156,211,0.07)',
-                  borderTop: '0.5px solid rgba(75,156,211,0.25)',
-                  borderLeft: '0.5px solid rgba(75,156,211,0.25)',
-                  borderRight: '0.5px solid rgba(75,156,211,0.25)',
+                  background: 'rgba(var(--accent-rgb),0.07)',
+                  borderTop: '0.5px solid rgba(var(--accent-rgb),0.25)',
+                  borderLeft: '0.5px solid rgba(var(--accent-rgb),0.25)',
+                  borderRight: '0.5px solid rgba(var(--accent-rgb),0.25)',
                 }}>
                   <div>
                     <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--accent)',
@@ -237,17 +211,16 @@ export default function GamesDesktopLayout({
 
           {/* Game row */}
           {forDesktop ? (
-            <div style={g.tournament_id ? { paddingLeft: '8px' } : {}}>
-              <GameListRow
-                game={g}
-                selected={selectedGame?.id === g.id}
-                onSelect={setSelectedGame}
-              />
-            </div>
+            <GameListRow
+              game={g}
+              selected={selectedGame?.id === g.id}
+              onSelect={setSelectedGame}
+              inTournament={!!g.tournament_id}
+            />
           ) : (
             <div style={g.tournament_id ? {
-              borderLeft: '0.5px solid rgba(75,156,211,0.25)',
-              borderRight: '0.5px solid rgba(75,156,211,0.25)',
+              borderLeft: '0.5px solid rgba(var(--accent-rgb),0.25)',
+              borderRight: '0.5px solid rgba(var(--accent-rgb),0.25)',
               padding: '0 4px',
             } : {}}>
               <GameCard game={g} teamName={teamName} role={role} />
@@ -260,10 +233,10 @@ export default function GamesDesktopLayout({
               <div style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'flex-end',
                 padding: '6px 12px', borderRadius: '0 0 8px 8px',
-                background: 'rgba(75,156,211,0.04)',
-                borderBottom: '0.5px solid rgba(75,156,211,0.25)',
-                borderLeft: '0.5px solid rgba(75,156,211,0.25)',
-                borderRight: '0.5px solid rgba(75,156,211,0.25)',
+                background: 'rgba(var(--accent-rgb),0.04)',
+                borderBottom: '0.5px solid rgba(var(--accent-rgb),0.25)',
+                borderLeft: '0.5px solid rgba(var(--accent-rgb),0.25)',
+                borderRight: '0.5px solid rgba(var(--accent-rgb),0.25)',
                 marginBottom: '0.5rem',
               }}>
                 <span style={{ fontSize: '11px', color: 'var(--accent)', fontWeight: 600 }}>
@@ -304,13 +277,8 @@ export default function GamesDesktopLayout({
               role={role}
             />
           ) : (
-            <div style={{
-              padding: '3rem 0',
-              textAlign: 'center',
-              color: `rgba(var(--fg-rgb), 0.3)`,
-              fontSize: '14px',
-            }}>
-              Select a game to preview.
+            <div className="ui-empty">
+              Select a game to see its lineup, battery and score.
             </div>
           )}
         </div>

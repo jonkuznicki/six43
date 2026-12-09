@@ -7,12 +7,27 @@ import { describeChangeError } from '../../../lib/teamAccess'
 
 const LOCATIONS = ['Home', 'Away', 'Neutral']
 
+type GameFields = { opponent: string; game_date: string; game_time: string | null; location: string | null; innings_played: number }
+
 /** Callers render this only for coaches who may edit the game; `canDelete`
- *  additionally offers Delete (owners, or editors on a placeholder game). */
-export default function GameEditButton({ game, canDelete = true }: { game: any; canDelete?: boolean }) {
+ *  additionally offers Delete (owners, or editors on a placeholder game).
+ *  `initiallyOpen` + `onClose` let a caller open the editor from its own
+ *  control (e.g. a menu) and unmount it when it closes; `onSaved` receives
+ *  the saved fields so a client-rendered page can update without a reload. */
+export default function GameEditButton({ game, canDelete = true, initiallyOpen = false, onClose, onSaved, triggerClassName, triggerLabel = 'Edit' }: {
+  game: any
+  canDelete?: boolean
+  /** Brand styling for the closed-state button (e.g. 'ui-btn ui-btn-secondary'); replaces the inline look. */
+  triggerClassName?: string
+  triggerLabel?: string
+  initiallyOpen?: boolean
+  onClose?: () => void
+  onSaved?: (fields: GameFields) => void
+}) {
   const supabase = createClient()
   const router = useRouter()
-  const [open, setOpen] = useState(false)
+  const [open, setOpenState] = useState(initiallyOpen)
+  const setOpen = (v: boolean) => { setOpenState(v); if (!v) onClose?.() }
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -32,16 +47,18 @@ export default function GameEditButton({ game, canDelete = true }: { game: any; 
     if (isNaN(inn) || inn < 1 || inn > 9) { setError('Innings must be 1–9.'); return }
 
     setSaving(true); setError('')
-    const { error: saveErr } = await supabase.from('games').update({
+    const fields: GameFields = {
       opponent:      form.opponent.trim(),
       game_date:     form.game_date,
       game_time:     form.game_time || null,
       location:      form.location || null,
       innings_played: inn,
-    }).eq('id', game.id)
+    }
+    const { error: saveErr } = await supabase.from('games').update(fields).eq('id', game.id)
 
     setSaving(false)
     if (saveErr) { setError(describeChangeError(saveErr, 'The game')); return }
+    onSaved?.(fields)
     setOpen(false)
     router.refresh()
   }
@@ -53,7 +70,9 @@ export default function GameEditButton({ game, canDelete = true }: { game: any; 
     router.push('/games')
   }
 
-  if (!open) return (
+  if (!open) return triggerClassName ? (
+    <button type="button" onClick={() => setOpen(true)} className={triggerClassName}>{triggerLabel}</button>
+  ) : (
     <button onClick={() => setOpen(true)} style={{
       fontSize: '12px', padding: '3px 10px', borderRadius: '4px',
       border: '0.5px solid var(--border-strong)', background: 'transparent',
@@ -66,7 +85,7 @@ export default function GameEditButton({ game, canDelete = true }: { game: any; 
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
       display: 'flex', alignItems: 'flex-end', justifyContent: 'center', zIndex: 200,
     }}>
-      <div onClick={e => e.stopPropagation()} style={{
+      <div role="dialog" aria-modal="true" aria-label="Edit game" onClick={e => e.stopPropagation()} style={{
         background: 'var(--bg2)', borderRadius: '16px 16px 0 0', padding: '1.5rem',
         width: '100%', maxWidth: '480px', border: '0.5px solid var(--border)',
         maxHeight: '90vh', overflowY: 'auto',
@@ -74,7 +93,7 @@ export default function GameEditButton({ game, canDelete = true }: { game: any; 
         <div style={{ fontSize: '16px', fontWeight: 700, marginBottom: '1.25rem', color: 'var(--fg)' }}>Edit game</div>
 
         {error && (
-          <div style={{ fontSize: '12px', color: '#E87060', background: 'rgba(192,57,43,0.15)',
+          <div style={{ fontSize: '12px', color: 'var(--status-bad)', background: 'rgba(192,57,43,0.15)',
             border: '0.5px solid rgba(192,57,43,0.3)', borderRadius: '6px',
             padding: '8px 12px', marginBottom: '12px' }}>{error}</div>
         )}
@@ -138,7 +157,7 @@ export default function GameEditButton({ game, canDelete = true }: { game: any; 
             border: '0.5px solid rgba(192,57,43,0.25)',
             borderRadius: '8px', textAlign: 'center',
           }}>
-            <div style={{ fontSize: '13px', color: '#E87060', marginBottom: '10px' }}>
+            <div style={{ fontSize: '13px', color: 'var(--status-bad)', marginBottom: '10px' }}>
               Delete this game? This cannot be undone.
             </div>
             <div style={{ display: 'flex', gap: '8px' }}>
@@ -163,7 +182,7 @@ export default function GameEditButton({ game, canDelete = true }: { game: any; 
 function Label({ text, children }: { text: string; children: React.ReactNode }) {
   return (
     <div>
-      <div style={{ fontSize: '11px', color: `rgba(var(--fg-rgb), 0.4)`, marginBottom: '4px' }}>{text}</div>
+      <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--fg-muted)', marginBottom: '4px' }}>{text}</div>
       {children}
     </div>
   )

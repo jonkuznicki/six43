@@ -3,6 +3,8 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useTheme } from './ThemeProvider'
+import { ThemedWordmark, shellStyles as s } from '../components/shell/Shell'
+import { ExternalIcon, MoonIcon, SunIcon } from '../components/ui/icons'
 
 const HIDDEN_PATHS = ['/', '/login']
 const HIDDEN_SEGMENTS = ['/checkin', '/evalform', '/score', '/enter']
@@ -12,45 +14,27 @@ export default function AppHeader() {
   const { theme, toggle } = useTheme()
 
   if (HIDDEN_PATHS.includes(pathname)) return null
-  if (HIDDEN_SEGMENTS.some(s => pathname.includes(s))) return null
+  if (HIDDEN_SEGMENTS.some(seg => pathname.includes(seg))) return null
 
   return (
-    <header className="app-header" style={{
-      position: 'sticky', top: 0, zIndex: 50,
-      background: 'var(--nav-bg)',
-      backdropFilter: 'blur(14px)',
-      WebkitBackdropFilter: 'blur(14px)',
-      borderBottom: '0.5px solid var(--border)',
-      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-      padding: '0 1.25rem',
-      height: '48px',
-    }}>
-      <Link href="/dashboard" style={{ textDecoration: 'none', color: 'var(--fg)' }}>
-        <span style={{ fontSize: '20px', fontWeight: 800, letterSpacing: '-0.01em' }}>
-          Six<span style={{ color: 'var(--accent)' }}>43</span>
-        </span>
+    <header className={`app-header ${s.mHeader}`}>
+      <Link href="/dashboard" aria-label="Six43 home" style={{ display: 'inline-flex', textDecoration: 'none' }}>
+        <ThemedWordmark variant="compact" height={26} />
       </Link>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-        <Link href="/" style={{
-          fontSize: '12px', color: `rgba(var(--fg-rgb), 0.35)`,
-          textDecoration: 'none', padding: '6px 8px', borderRadius: '6px',
-          fontWeight: 500,
-        }}>
-          ← site
+      <div className={s.mHeaderActions}>
+        <Link href="/" className={s.mIconBtn}>
+          <ExternalIcon size={16} />
+          <span>Site</span>
         </Link>
         <button
+          type="button"
           onClick={toggle}
+          className={s.mIconBtn}
+          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           title="Toggle theme"
-          style={{
-            background: 'transparent', border: 'none',
-            cursor: 'pointer', fontSize: '18px',
-            padding: '6px', borderRadius: '6px',
-            color: `rgba(var(--fg-rgb), 0.5)`,
-            lineHeight: 1,
-          }}
         >
-          {theme === 'dark' ? '☀️' : '🌙'}
+          {theme === 'dark' ? <SunIcon size={20} /> : <MoonIcon size={20} />}
         </button>
       </div>
     </header>

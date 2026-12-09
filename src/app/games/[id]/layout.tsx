@@ -6,21 +6,16 @@ import Link from 'next/link'
 import { createClient } from '../../../lib/supabase'
 import { parseScore, gameResult } from '../../../lib/parseScore'
 import { useTheme } from '../../ThemeProvider'
+import { ShellBrand, SidebarFooter, SidebarNav, TeamCard } from '../../../components/shell/Shell'
+import g from './gameNav.module.css'
 
 // Print page renders without sidebar chrome
 const STANDALONE = ['/print']
 
-const TABS = [
-  { href: '/games',       label: 'Games',        icon: '⚾' },
-  { href: '/pitching',    label: 'Pitching',     icon: '🎯' },
-  { href: '/fairness',    label: 'Playing Time', icon: '📊' },
-  { href: '/roster',      label: 'Roster',       icon: '👥' },
-  { href: '/depth-chart', label: 'Depth Chart',  icon: '⬦' },
-]
-
-const STATUS_DOT: Record<string, string> = {
-  lineup_ready: '#80B0E8',
-  in_progress:  '#4B9CD3',
+/** Dot tone per status (theme status colors; the label is in the row's title). */
+const STATUS_TONE: Record<string, string> = {
+  lineup_ready: 'info',
+  in_progress:  'warn',
 }
 
 function formatDate(d: string) {
@@ -32,53 +27,25 @@ function GameNavItem({ game, currentId }: { game: any; currentId: string }) {
   const isFinal     = game.status === 'final'
   const score       = isFinal ? parseScore(game.notes) : null
   const result      = score ? gameResult(score) : null
-  const resultColor = result === 'W' ? '#6DB875' : result === 'L' ? '#E87060' : `rgba(var(--fg-rgb), 0.45)`
-  const dotColor    = STATUS_DOT[game.status]
+  const tone        = STATUS_TONE[game.status]
 
   return (
     <Link
       href={`/games/${game.id}/lineup/desktop`}
-      style={{
-        display: 'block',
-        padding: '6px 12px 6px 14px',
-        textDecoration: 'none',
-        background: isActive ? 'rgba(75,156,211,0.1)' : 'transparent',
-        borderLeft: `2px solid ${isActive ? 'var(--accent)' : 'transparent'}`,
-      }}
+      className={g.item}
+      aria-current={isActive ? 'page' : undefined}
+      data-final={isFinal || undefined}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '7px', marginBottom: '1px' }}>
-        {/* Status / result indicator */}
-        {result ? (
-          <span style={{
-            fontSize: '9px', fontWeight: 800, color: resultColor,
-            width: '10px', flexShrink: 0, textAlign: 'center',
-          }}>
-            {result}
-          </span>
-        ) : (
-          <div style={{
-            width: '5px', height: '5px', borderRadius: '50%', flexShrink: 0,
-            background: dotColor ?? (isActive ? 'var(--accent)' : `rgba(var(--fg-rgb), 0.18)`),
-          }} />
-        )}
-        <span style={{
-          fontSize: '13px',
-          fontWeight: isActive ? 600 : 400,
-          color: isActive ? 'var(--accent)' : isFinal ? `rgba(var(--fg-rgb), 0.5)` : `rgba(var(--fg-rgb), 0.75)`,
-          whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-          flex: 1, minWidth: 0,
-        }}>
-          {game.is_placeholder ? game.opponent : `vs ${game.opponent}`}
-        </span>
-        {score && (
-          <span style={{ fontSize: '11px', fontWeight: 700, color: resultColor, flexShrink: 0 }}>
-            {score.us}–{score.them}
-          </span>
-        )}
-      </div>
-      <div style={{ fontSize: '11px', color: `rgba(var(--fg-rgb), 0.28)`, paddingLeft: '12px' }}>
-        {formatDate(game.game_date)}
-      </div>
+      <span className={g.marker} aria-hidden="true">
+        {result
+          ? <span className={g.result} data-result={result}>{result}</span>
+          : <span className={g.dot} data-tone={tone} />}
+      </span>
+      <span className={g.text}>
+        <span className={g.opponent}>{game.is_placeholder ? game.opponent : `vs ${game.opponent}`}</span>
+        <span className={g.date}>{formatDate(game.game_date)}</span>
+      </span>
+      {score && <span className={g.score} data-result={result}>{score.us}–{score.them}</span>}
     </Link>
   )
 }
@@ -152,184 +119,40 @@ export default function GameLayout({
   // Past in chronological order (oldest → newest, top → bottom) so upcoming lands below
   const past     = games.filter(g => g.game_date < today || g.status === 'final')
 
-  const dim = 'rgba(var(--fg-rgb), 0.35)' as const
 
   return (
-    <div style={{
-      display: 'flex', minHeight: '100vh',
-      background: 'var(--bg)', color: 'var(--fg)', fontFamily: 'sans-serif',
-    }}>
+    <div style={{ display: 'flex', minHeight: '100vh', background: 'var(--bg)', color: 'var(--fg)' }}>
 
       {/* ── Left sidebar (desktop only, controlled by CSS) ── */}
-      <aside className="games-left-nav" style={{
-        width: '220px', flexShrink: 0,
-        position: 'fixed', top: 0, left: 0, bottom: 0,
-        display: 'flex', flexDirection: 'column',
-        background: 'var(--nav-bg)',
-        backdropFilter: 'blur(14px)',
-        WebkitBackdropFilter: 'blur(14px)',
-        borderRight: '0.5px solid var(--border)',
-        zIndex: 100,
-      }}>
+      <aside className={`games-left-nav ${g.aside}`}>
+        <ShellBrand />
+        {teamName && <TeamCard teamName={teamName} seasonName={seasonName} />}
+        <SidebarNav pathname={pathname} />
 
-        {/* ── Logo ── */}
-        <div style={{ padding: '1.5rem 1.25rem 1rem', flexShrink: 0 }}>
-          <Link href="/games" style={{ textDecoration: 'none', color: 'var(--fg)' }}>
-            <span style={{ fontSize: '22px', fontWeight: 800, letterSpacing: '-0.01em' }}>
-              Six<span style={{ color: 'var(--accent)' }}>43</span>
-            </span>
-          </Link>
-        </div>
+        {/* ── Schedule (scrollable) ── */}
+        <div ref={scrollRef} className={g.schedule}>
+          <div className={g.scheduleTitle}>Schedule</div>
 
-        {/* ── Main nav tabs ── */}
-        <nav style={{ padding: '0 0.75rem', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
-          {TABS.map(tab => {
-            const active = pathname.startsWith(tab.href)
-            return (
-              <Link key={tab.href} href={tab.href} style={{
-                display: 'flex', alignItems: 'center', gap: '10px',
-                padding: '9px 12px', borderRadius: '8px',
-                textDecoration: 'none',
-                background: active ? 'rgba(75,156,211,0.12)' : 'transparent',
-                color: active ? 'var(--accent)' : `rgba(var(--fg-rgb), 0.6)`,
-                fontSize: '14px', fontWeight: active ? 700 : 400,
-                transition: 'background 0.15s, color 0.15s',
-              }}>
-                <span style={{ fontSize: '18px', lineHeight: 1, width: '22px', textAlign: 'center' }}>
-                  {tab.icon}
-                </span>
-                {tab.label}
-              </Link>
-            )
-          })}
-        </nav>
-
-        {/* ── Schedule section (scrollable) ── */}
-        <div
-          ref={scrollRef}
-          style={{
-            flex: 1, minHeight: 0, overflowY: 'auto',
-            borderTop: '0.5px solid var(--border)',
-            marginTop: '0.5rem',
-          }}
-        >
-          <div style={{ padding: '6px 0 1.5rem' }}>
-
-            {/* Section label */}
-            <div style={{
-              padding: '8px 14px 4px',
-              fontSize: '9px', fontWeight: 800,
-              color: dim,
-              textTransform: 'uppercase', letterSpacing: '0.1em',
-            }}>
-              Schedule
+          {/* Past games — chronological, scroll up to see */}
+          {past.length > 0 && (
+            <div style={{ marginBottom: upcoming.length > 0 ? '6px' : 0 }}>
+              <div className={g.group}>Past</div>
+              {past.map(game => <GameNavItem key={game.id} game={game} currentId={params.id} />)}
             </div>
+          )}
 
-            {/* Past games — chronological, scroll up to see */}
-            {past.length > 0 && (
-              <div style={{ marginBottom: upcoming.length > 0 ? '6px' : 0 }}>
-                <div style={{
-                  padding: '6px 14px 2px',
-                  fontSize: '9px', fontWeight: 700,
-                  color: `rgba(var(--fg-rgb), 0.25)`,
-                  textTransform: 'uppercase', letterSpacing: '0.08em',
-                }}>
-                  Past
-                </div>
-                {past.map(g => (
-                  <GameNavItem key={g.id} game={g} currentId={params.id} />
-                ))}
-              </div>
-            )}
-
-            {/* Upcoming games — page lands here on load */}
-            {upcoming.length > 0 && (
-              <div ref={upcomingRef}>
-                <div style={{
-                  padding: '6px 14px 2px',
-                  fontSize: '9px', fontWeight: 700,
-                  color: `rgba(var(--fg-rgb), 0.25)`,
-                  textTransform: 'uppercase', letterSpacing: '0.08em',
-                }}>
-                  Upcoming
-                </div>
-                {upcoming.map(g => (
-                  <GameNavItem key={g.id} game={g} currentId={params.id} />
-                ))}
-              </div>
-            )}
-
-            {games.length === 0 && (
-              <div style={{ padding: '1rem 14px', fontSize: '12px', color: dim }}>
-                Loading…
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* ── Bottom: team/season + settings ── */}
-        {(teamName || seasonName) && (
-          <div style={{
-            padding: '0.75rem 1.25rem',
-            borderTop: '0.5px solid var(--border)',
-            flexShrink: 0,
-          }}>
-            <div style={{ fontSize: '13px', fontWeight: 600, color: `rgba(var(--fg-rgb), 0.75)`, marginBottom: '3px' }}>
-              {teamName}
+          {/* Upcoming games — page lands here on load */}
+          {upcoming.length > 0 && (
+            <div ref={upcomingRef}>
+              <div className={g.group}>Upcoming</div>
+              {upcoming.map(game => <GameNavItem key={game.id} game={game} currentId={params.id} />)}
             </div>
-            {seasonName && (
-              <div style={{ fontSize: '11px', color: `rgba(var(--fg-rgb), 0.38)` }}>
-                {seasonName}
-              </div>
-            )}
-          </div>
-        )}
+          )}
 
-        <div style={{
-          padding: '0.75rem 1.25rem 1rem',
-          borderTop: '0.5px solid var(--border)',
-          flexShrink: 0,
-          display: 'flex', flexDirection: 'column', gap: '2px',
-        }}>
-          <Link href="/settings" style={{
-            display: 'flex', alignItems: 'center', gap: '8px',
-            color: pathname.startsWith('/settings') ? 'var(--accent)' : `rgba(var(--fg-rgb), 0.45)`,
-            fontSize: '13px', padding: '4px 2px',
-            textDecoration: 'none',
-            fontWeight: pathname.startsWith('/settings') ? 600 : 400,
-          }}>
-            <span style={{ fontSize: '15px', width: '18px', textAlign: 'center' }}>⚙️</span>
-            <span>Team Settings</span>
-          </Link>
-          <button onClick={toggle} style={{
-            display: 'flex', alignItems: 'center', gap: '8px',
-            background: 'transparent', border: 'none', cursor: 'pointer',
-            color: `rgba(var(--fg-rgb), 0.45)`, fontSize: '13px', padding: '4px 2px',
-            width: '100%',
-          }}>
-            <span style={{ fontSize: '15px', width: '18px', textAlign: 'center' }}>
-              {theme === 'dark' ? '☀️' : '🌙'}
-            </span>
-            <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
-          </button>
-          <Link href="/help" style={{
-            display: 'flex', alignItems: 'center', gap: '8px',
-            color: `rgba(var(--fg-rgb), 0.35)`, fontSize: '13px', padding: '4px 2px',
-            textDecoration: 'none',
-          }}>
-            <span style={{ fontSize: '14px', width: '18px', textAlign: 'center' }}>?</span>
-            <span>Help &amp; FAQ</span>
-          </Link>
-          <Link href="/" style={{
-            display: 'flex', alignItems: 'center', gap: '8px',
-            color: `rgba(var(--fg-rgb), 0.25)`, fontSize: '12px', padding: '4px 2px',
-            textDecoration: 'none',
-          }}>
-            <span style={{ fontSize: '13px', width: '18px', textAlign: 'center' }}>←</span>
-            <span>Back to six43.com</span>
-          </Link>
+          {games.length === 0 && <div className={g.loading}>Loading…</div>}
         </div>
 
+        <SidebarFooter pathname={pathname} theme={theme} onToggleTheme={toggle} />
       </aside>
 
       {/* ── Content area ── */}

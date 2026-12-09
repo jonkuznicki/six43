@@ -8,9 +8,8 @@
 //   Bitter (display): https://fonts.google.com/specimen/Bitter
 //   Inter  (UI):      https://fonts.google.com/specimen/Inter
 //
-// Scoped, not global: only the marketing homepage and the dev-only brand
-// review page import this module and put the font variables on their own
-// root element. The application's screens don't load these fonts.
+// Used by the marketing homepage, the dev-only brand review page, and (via
+// ThemeProvider's .app-type wrapper) every application screen.
 
 import { Bitter, Inter } from 'next/font/google'
 
