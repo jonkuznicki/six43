@@ -19,8 +19,10 @@ const STATUS_LABEL: Record<string, { tone: string; label: string }> = {
   final:        { tone: 'good',    label: 'Final' },
 }
 
-/** The lineup builder's existing position colors, shown as small markers only. */
-const POSITION_SWATCH: Record<'P' | 'C', string> = { P: '#4B9CD3', C: '#E090B0' }
+/** The lineup builder's existing pitcher/catcher colors (unchanged), used to
+ *  fill the inning badges, and the dark ink that stays readable on them. */
+export const POSITION_SWATCH: Record<'P' | 'C', string> = { P: '#4B9CD3', C: '#E090B0' }
+export const BADGE_INK = '#0E1A14'
 
 function lastName(player: any) {
   return player?.last_name ?? player?.first_name ?? '—'
@@ -248,8 +250,12 @@ function BatteryCard({ title, position, runs }: {
         <ul className={css.batteryList}>
           {runs.map((run, i) => (
             <li key={i} className={css.batteryRow}>
-              <span className={css.inningTag}>
-                <span className={css.posSwatch} style={{ background: POSITION_SWATCH[position] }} aria-hidden="true" />
+              <span
+                className={css.inningBadge}
+                data-position={position}
+                style={{ '--pos-color': POSITION_SWATCH[position], color: BADGE_INK } as React.CSSProperties}
+              >
+                <span className={css.inningBadgePos} aria-hidden="true">{position}</span>
                 {run.start === run.end ? `Inn ${run.start}` : `Inn ${run.start}–${run.end}`}
               </span>
               <span className={css.batteryName}>{run.name}</span>

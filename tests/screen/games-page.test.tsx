@@ -18,7 +18,8 @@ vi.mock('next/navigation', () => ({
 }))
 
 import GamesDesktopLayout from '../../src/app/games/GamesDesktopLayout'
-import GamePreviewPanel from '../../src/app/games/GamePreviewPanel'
+import GamePreviewPanel, { BADGE_INK, POSITION_SWATCH } from '../../src/app/games/GamePreviewPanel'
+import { contrastRatio } from '../../src/styles/brand'
 
 const game = (over: Record<string, any> = {}) => ({
   id: 'game-1', season_id: 'season-1', opponent: 'Eastside Tigers', game_date: '2099-04-17',
@@ -76,7 +77,8 @@ describe('selected-game card', () => {
     expect(await screen.findByRole('img', { name: '1 of 6 innings set' })).toBeTruthy()  // fixture: 1st inning set
     expect(screen.getByRole('heading', { name: 'Pitchers' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Catchers' })).toBeTruthy()
-    expect(screen.getAllByText('Inn 1').length).toBe(2)
+    const badges = Array.from(document.querySelectorAll<HTMLElement>('[data-position]'))
+    expect(badges.map(b => [b.dataset.position, b.textContent])).toEqual([['P', 'PInn 1'], ['C', 'CInn 1']])
     const primary = screen.getByRole('link', { name: /Edit Lineup/ })
     expect(primary.getAttribute('href')).toBe('/games/game-1/lineup/desktop')
     expect(primary.className).toContain('ui-btn-primary')
@@ -105,5 +107,31 @@ describe('selected-game card', () => {
     render(<GamePreviewPanel game={game()} inningsPerGame={6} role="editor" />)
     await screen.findByText('No lineup yet.')
     expect(screen.getByRole('link', { name: /Build Lineup/ })).toBeTruthy()
+  })
+})
+
+describe('pitcher / catcher inning badges', () => {
+  it('use the lineup builder’s existing P and C colors', () => {
+    expect(POSITION_SWATCH).toEqual({ P: '#4B9CD3', C: '#E090B0' })
+  })
+
+  it('badge text is readable on both colors (WCAG AA), in either theme', () => {
+    // The badge fill doesn't change with the theme, so one ink works for both.
+    for (const fill of Object.values(POSITION_SWATCH)) {
+      expect(contrastRatio(BADGE_INK, fill), fill).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('a run of innings reads as one badge, e.g. “Inn 1–3”', async () => {
+    const seed: any = lineupFixture()
+    for (const slot of seed.lineup_slots) {
+      if (slot.inning_positions[0] === 'P') slot.inning_positions = ['P', 'P', 'P', null, null, null]
+    }
+    fake.current = createFakeSupabase(seed)
+    render(<GamePreviewPanel game={game()} inningsPerGame={6} teamName="Review Hawks" role="owner" />)
+    await screen.findByRole('heading', { name: 'Pitchers' })
+    const pitcher = document.querySelector('[data-position="P"]') as HTMLElement
+    expect(pitcher.textContent).toBe('PInn 1–3')
+    expect(pitcher.getAttribute('style')).toContain('--pos-color: #4B9CD3')
   })
 })
