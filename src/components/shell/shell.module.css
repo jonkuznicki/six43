@@ -1,0 +1,289 @@
+/* Six43 app shell: brand, team/season card, navigation and footer, shared by
+   the global sidebar (app/Sidebar.tsx) and the game sidebar
+   (app/games/[id]/layout.tsx). Colors come from the theme tokens in globals.css. */
+
+.brand {
+  display: flex;
+  align-items: center;
+  padding: 20px 18px 14px;
+  flex-shrink: 0;
+}
+
+.brandLink {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+  text-decoration: none;
+}
+
+/* ── Team / season card ── */
+.team {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 12px 6px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+.teamSwitchable:hover {
+  border-color: var(--border-strong);
+}
+
+.teamSwitchable:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.teamText {
+  flex: 1;
+  min-width: 0;
+}
+
+.teamName {
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.25;
+  color: var(--heading);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.season {
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.teamChevron {
+  color: var(--fg-muted);
+  flex-shrink: 0;
+}
+
+/* The real (native) select covers the card: keyboard, screen readers and
+   mobile pickers all work as before; the card is only its visual. */
+.teamSelect {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px; /* no iOS zoom */
+}
+
+/* ── Navigation ── */
+.nav {
+  display: flex;
+  flex-direction: column;
+  padding: 0 12px;
+  flex-shrink: 0;
+}
+
+.navSection {
+  margin: 14px 10px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--fg-subtle);
+}
+
+.navItem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 40px;
+  margin-bottom: 2px;
+  padding: 0 10px;
+  border-radius: 10px;
+  color: var(--fg-muted);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.navItem:hover {
+  background: var(--tonal-bg);
+  color: var(--fg);
+}
+
+.navItem[aria-current='page'] {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-fg);
+  font-weight: 650;
+}
+
+.navItem[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: -12px;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--nav-indicator);
+}
+
+/* ── Footer: settings, theme, help, site ── */
+.footer {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 10px 12px 14px;
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.footItem {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.footItem:hover {
+  background: var(--tonal-bg);
+  color: var(--fg);
+}
+
+.footItem[aria-current='page'] {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-fg);
+  font-weight: 650;
+}
+
+.tagline {
+  padding: 8px 10px 0;
+  font-size: 12px;
+  color: var(--fg-subtle);
+}
+
+.spacer {
+  flex: 1;
+  min-height: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navItem,
+  .footItem { transition: none; }
+}
+
+/* ── Mobile header (AppHeader) ── */
+.mHeader {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 48px;
+  padding: 0 12px 0 16px;
+  background: var(--nav-bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.mHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.mIconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.mIconBtn:hover {
+  background: var(--tonal-bg);
+  color: var(--fg);
+}
+
+/* ── Mobile bottom navigation (BottomNav) ── */
+.bottomNav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 100;
+  display: flex;
+  align-items: stretch;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--nav-bg);
+  border-top: 1px solid var(--border);
+}
+
+.bottomItem {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 56px;
+  padding: 7px 2px 9px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.bottomIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+  transition: background-color 0.15s;
+}
+
+.bottomItem[aria-current='page'] {
+  color: var(--nav-active-fg);
+  font-weight: 700;
+}
+
+.bottomItem[aria-current='page'] .bottomIcon {
+  background: var(--nav-active-bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bottomIcon { transition: none; }
+}

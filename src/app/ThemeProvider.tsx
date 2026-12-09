@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from 'react'
 import { createClient } from '../lib/supabase'
+import { bitter, inter } from '../styles/fonts'
 
 type Theme = 'dark' | 'light'
 
@@ -50,7 +51,11 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
 
   return (
     <ThemeCtx.Provider value={{ theme, toggle }}>
-      {children}
+      {/* Brand fonts (Inter UI, Bitter headings) for every screen. display:contents
+          keeps this wrapper out of layout, so sidebar/content positioning is unchanged. */}
+      <div className={`${bitter.variable} ${inter.variable} brand-fonts app-type`} style={{ display: 'contents' }}>
+        {children}
+      </div>
     </ThemeCtx.Provider>
   )
 }

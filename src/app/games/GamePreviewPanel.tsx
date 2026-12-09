@@ -9,13 +9,18 @@ import { parseScore, gameResult } from '../../lib/parseScore'
 import GameEditButton from './[id]/GameEditButton'
 import BoxScoreInput from './[id]/BoxScoreInput'
 import { canDeleteGame, canEditGames, describeChangeError, type TeamRole } from '../../lib/teamAccess'
+import { ChevronRightIcon, ClockIcon, PinIcon, PrintIcon } from '../../components/ui/icons'
+import css from './games.module.css'
 
-const STATUS_LABEL: Record<string, { color: string; label: string }> = {
-  scheduled:    { color: `rgba(var(--fg-rgb), 0.45)`, label: 'Scheduled' },
-  lineup_ready: { color: '#80B0E8',                   label: 'Lineup Ready' },
-  in_progress:  { color: '#4B9CD3',                   label: 'Live' },
-  final:        { color: '#6DB875',                   label: 'Final' },
+const STATUS_LABEL: Record<string, { tone: string; label: string }> = {
+  scheduled:    { tone: 'neutral', label: 'Scheduled' },
+  lineup_ready: { tone: 'info',    label: 'Lineup Ready' },
+  in_progress:  { tone: 'warn',    label: 'Live' },
+  final:        { tone: 'good',    label: 'Final' },
 }
+
+/** The lineup builder's existing position colors, shown as small markers only. */
+const POSITION_SWATCH: Record<'P' | 'C', string> = { P: '#4B9CD3', C: '#E090B0' }
 
 function lastName(player: any) {
   return player?.last_name ?? player?.first_name ?? '—'
@@ -57,18 +62,13 @@ export default function GamePreviewPanel({
   }, [game.id])
 
   const date      = new Date(game.game_date + 'T12:00:00')
-  const formatted = date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+  const formatted = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
   const sc        = STATUS_LABEL[game.status] ?? STATUS_LABEL.scheduled
   const score     = game.status === 'final' ? parseScore(game.notes) : null
   const result    = score ? gameResult(score) : null
-  const resultColor = result === 'W' ? '#6DB875' : result === 'L' ? '#E87060' : `rgba(var(--fg-rgb), 0.45)`
   const isPlaceholder = !!game.is_placeholder
   const lineupHref = `/games/${game.id}/lineup/desktop`
 
-  const metaParts = [
-    game.game_time ? formatTime(game.game_time) : null,
-    game.location  ? game.location : null,
-  ].filter(Boolean)
 
   const activeSlots  = slots.filter(s => s.availability !== 'absent')
   const absentSlots  = slots.filter(s => s.availability === 'absent')
@@ -111,189 +111,180 @@ export default function GamePreviewPanel({
     router.refresh()
   }
 
+  const lineupLabel = !canEdit ? 'View Lineup' : hasLineup ? 'Edit Lineup' : 'Build Lineup'
+  const lineupComplete = activeSlots.length > 0 && inningsFilled === inningCount
+
   return (
-    <div style={{
-      background: 'var(--bg-card)',
-      border: '0.5px solid var(--border)',
-      borderRadius: '12px',
-      padding: '1.5rem',
-    }}>
+    <article className={`ui-card ${css.preview}`} aria-labelledby={`preview-title-${game.id}`}>
 
       {/* ── Header ── */}
-      <div style={{ marginBottom: '1.25rem' }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px', marginBottom: '4px' }}>
-          <h2 style={{ fontSize: '20px', fontWeight: 700, margin: 0, lineHeight: 1.2 }}>
+      <header className={css.previewHead}>
+        <div className={css.previewWhen}>
+          <span>{formatted}</span>
+          {game.game_time && <span><ClockIcon size={15} />{formatTime(game.game_time)}</span>}
+          {game.location && <span><PinIcon size={15} />{game.location}</span>}
+        </div>
+        <div className={css.previewTitleRow}>
+          <h2 id={`preview-title-${game.id}`} className={css.previewTitle}>
             {isPlaceholder ? game.opponent : `vs ${game.opponent}`}
           </h2>
-          {score ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-              <span style={{
-                fontSize: '11px', fontWeight: 800, padding: '2px 6px', borderRadius: '4px',
-                color: resultColor, border: `0.5px solid ${resultColor}55`,
-              }}>{result}</span>
-              <span style={{ fontSize: '22px', fontWeight: 800, color: resultColor, lineHeight: 1 }}>
-                {score.us}–{score.them}
-              </span>
-            </div>
-          ) : !isPlaceholder ? (
-            <span style={{
-              fontSize: '11px', fontWeight: 600, padding: '2px 8px', borderRadius: '4px',
-              color: sc.color, border: `0.5px solid ${sc.color}55`, flexShrink: 0, marginTop: '3px',
-            }}>{sc.label}</span>
-          ) : null}
+          {!isPlaceholder && <span className="ui-pill" data-tone={sc.tone}>{sc.label}</span>}
         </div>
-        <div style={{ fontSize: '13px', color: `rgba(var(--fg-rgb), 0.45)` }}>
-          {formatted}{metaParts.length > 0 && ` · ${metaParts.join(' · ')}`}
-        </div>
-      </div>
+      </header>
 
-      {loading ? (
-        <div style={{ fontSize: '13px', color: `rgba(var(--fg-rgb), 0.25)`, marginBottom: '1.25rem' }}>Loading…</div>
-      ) : !hasLineup ? (
-        <div style={{ fontSize: '13px', color: `rgba(var(--fg-rgb), 0.35)`, marginBottom: '1.25rem' }}>No lineup yet</div>
-      ) : (
-        <>
-          {/* ── Innings filled ── */}
-          <div style={{ marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div style={{ display: 'flex', gap: '3px' }}>
+      {/* ── Scoreboard (final games with a score) ── */}
+      {score && (
+        <Scoreboard
+          teamName={teamName ?? 'Us'} opponent={game.opponent ?? 'Opponent'}
+          score={score} result={result} location={game.location}
+        />
+      )}
+
+      {/* ── Lineup ── */}
+      <section className={css.section} aria-label="Lineup">
+        <h3 className="ui-section-label">Lineup</h3>
+        {loading ? (
+          <div className="ui-skeleton" style={{ height: 26, maxWidth: 320 }} aria-label="Loading lineup" />
+        ) : !hasLineup ? (
+          <p className={css.muted}>No lineup yet.</p>
+        ) : (
+          <>
+            <div className={css.meter} role="img" aria-label={`${inningsFilled} of ${inningCount} innings set`}>
               {innings.map(ii => {
                 const filled = activeSlots.length > 0 && activeSlots.every(s => (s.inning_positions ?? [])[ii] != null)
-                return (
-                  <div key={ii} style={{
-                    width: '18px', height: '6px', borderRadius: '2px',
-                    background: filled ? 'var(--accent)' : 'var(--border-md)',
-                  }} />
-                )
+                return <span key={ii} className={css.meterCell} data-filled={filled || undefined}>{ii + 1}</span>
               })}
             </div>
-            <span style={{ fontSize: '12px', color: `rgba(var(--fg-rgb), 0.45)` }}>
-              {inningsFilled}/{inningCount} innings filled
-            </span>
+            <div className={css.meterCaption} aria-hidden="true">
+              {lineupComplete
+                ? <span className={css.meterDone}>✓ All {inningCount} innings set</span>
+                : <><b>{inningsFilled} of {inningCount}</b> innings set</>}
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* ── Pitchers & Catchers ── */}
+      {!loading && hasLineup && (
+        <section className={css.section} aria-label="Battery">
+          <div className={css.battery}>
+            <BatteryCard title="Pitchers" position="P" runs={pitcherRuns} />
+            <BatteryCard title="Catchers" position="C" runs={catcherRuns} />
           </div>
+        </section>
+      )}
 
-          {/* ── Pitchers & Catchers — 2 columns ── */}
-          {(pitcherRuns.length > 0 || catcherRuns.length > 0) && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 16px', marginBottom: '1rem' }}>
-              {pitcherRuns.length > 0 && (
-                <div>
-                  <div style={sectionLabel}>Pitchers</div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    {pitcherRuns.map((run, i) => (
-                      <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span style={{
-                          fontSize: '10px', fontWeight: 700, color: '#4B9CD3',
-                          background: 'rgba(75,156,211,0.12)', padding: '2px 5px', borderRadius: '3px', flexShrink: 0,
-                        }}>
-                          {run.start === run.end ? `${run.start}` : `${run.start}–${run.end}`}
-                        </span>
-                        <span style={{ fontSize: '13px', color: 'var(--fg)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{run.name}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {catcherRuns.length > 0 && (
-                <div>
-                  <div style={sectionLabel}>Catchers</div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    {catcherRuns.map((run, i) => (
-                      <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span style={{
-                          fontSize: '10px', fontWeight: 700, color: '#E090B0',
-                          background: 'rgba(192,80,120,0.12)', padding: '2px 5px', borderRadius: '3px', flexShrink: 0,
-                        }}>
-                          {run.start === run.end ? `${run.start}` : `${run.start}–${run.end}`}
-                        </span>
-                        <span style={{ fontSize: '13px', color: 'var(--fg)', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{run.name}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* ── Absent players ── */}
-          {absentSlots.length > 0 && (
-            <div style={{ marginBottom: '1rem' }}>
-              <div style={sectionLabel}>Absent</div>
-              <div style={{ fontSize: '13px', color: `rgba(var(--fg-rgb), 0.5)` }}>
-                {absentSlots.map(s => `${s.player?.first_name} ${s.player?.last_name}`).join(', ')}
-              </div>
-            </div>
-          )}
-        </>
+      {/* ── Absent players ── */}
+      {!loading && absentSlots.length > 0 && (
+        <section className={css.section} aria-label="Absent players">
+          <h3 className="ui-section-label">Absent</h3>
+          <div className={css.absent}>
+            {absentSlots.map(s => `${s.player?.first_name} ${s.player?.last_name}`).join(', ')}
+          </div>
+        </section>
       )}
 
       {/* ── Box score (final games) ── */}
       {game.status === 'final' && (
-        <BoxScoreInput
-          gameId={game.id}
-          notes={game.notes}
-          inningCount={inningCount}
-          teamName={teamName ?? 'Us'}
-          opponent={game.opponent ?? 'Opponent'}
-          readOnly={!canEdit}
-        />
+        <section className={css.section} aria-label="Line score">
+          <BoxScoreInput
+            gameId={game.id}
+            notes={game.notes}
+            inningCount={inningCount}
+            teamName={teamName ?? 'Us'}
+            opponent={game.opponent ?? 'Opponent'}
+            readOnly={!canEdit}
+          />
+        </section>
       )}
 
       {/* ── Actions ── */}
-      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginTop: '1.25rem' }}>
-        <Link href={lineupHref} style={{
-          fontSize: '14px', fontWeight: 700,
-          background: 'var(--accent)', color: 'var(--accent-text)',
-          padding: '10px 20px', borderRadius: '8px', textDecoration: 'none',
-          display: 'inline-block', flexShrink: 0,
-        }}>
-          {hasLineup ? 'Edit Lineup →' : 'Build Lineup →'}
+      <div className={css.previewActions}>
+        <Link href={lineupHref} className="ui-btn ui-btn-primary ui-btn-lg">
+          {lineupLabel} <ChevronRightIcon size={18} />
         </Link>
         {game.status === 'lineup_ready' && (
           <Link
             href={`/games/${game.id}/print`}
             target="_blank" rel="noopener noreferrer"
-            style={{
-              fontSize: '13px', fontWeight: 600,
-              border: '0.5px solid var(--border-md)', color: `rgba(var(--fg-rgb), 0.6)`,
-              padding: '10px 16px', borderRadius: '8px', textDecoration: 'none',
-              display: 'inline-block', background: 'transparent', flexShrink: 0,
-            }}
+            className="ui-btn ui-btn-secondary"
           >
-            🖨 Print
+            <PrintIcon size={18} /> Print
           </Link>
         )}
-        {canEdit && <GameEditButton game={game} canDelete={canDelete} />}
-        <div style={{ flex: 1 }} />
+        {canEdit && <GameEditButton game={game} canDelete={canDelete} triggerClassName="ui-btn ui-btn-secondary" triggerLabel="Edit details" />}
+        <div className={css.grow} />
         {!canDelete ? null : confirmDelete ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ fontSize: '12px', color: `rgba(var(--fg-rgb), 0.45)` }}>Delete this game?</span>
-            <button onClick={deleteGame} disabled={deleting} style={{
-              fontSize: '12px', fontWeight: 700, padding: '6px 12px', borderRadius: '6px',
-              border: 'none', background: '#C0392B', color: 'white',
-              cursor: deleting ? 'not-allowed' : 'pointer', opacity: deleting ? 0.7 : 1,
-            }}>{deleting ? 'Deleting…' : 'Yes, delete'}</button>
-            <button onClick={() => setConfirmDelete(false)} style={{
-              fontSize: '12px', padding: '6px 10px', borderRadius: '6px',
-              border: '0.5px solid var(--border-md)', background: 'transparent',
-              color: `rgba(var(--fg-rgb), 0.5)`, cursor: 'pointer',
-            }}>Cancel</button>
+          <div className={css.confirmDelete} role="group" aria-label="Confirm delete">
+            <span>Delete this game?</span>
+            <button type="button" onClick={deleteGame} disabled={deleting} aria-busy={deleting || undefined}
+              className="ui-btn ui-btn-sm ui-btn-danger-solid">
+              {deleting ? 'Deleting…' : 'Yes, delete'}
+            </button>
+            <button type="button" onClick={() => setConfirmDelete(false)} className="ui-btn ui-btn-sm ui-btn-quiet">Cancel</button>
           </div>
         ) : (
-          <button onClick={() => setConfirmDelete(true)} style={{
-            fontSize: '12px', padding: '6px 10px', borderRadius: '6px',
-            border: '0.5px solid var(--border-subtle)', background: 'transparent',
-            color: `rgba(var(--fg-rgb), 0.28)`, cursor: 'pointer',
-          }}>Delete game</button>
+          <button type="button" onClick={() => setConfirmDelete(true)} className="ui-btn ui-btn-sm ui-btn-danger">Delete game</button>
         )}
       </div>
       {deleteError && (
-        <div role="alert" style={{ fontSize: '12px', color: '#E87060', marginTop: '8px' }}>{deleteError}</div>
+        <div role="alert" className={css.error}>{deleteError}</div>
+      )}
+    </article>
+  )
+}
+
+function BatteryCard({ title, position, runs }: {
+  title: string
+  position: 'P' | 'C'
+  runs: { name: string; start: number; end: number }[]
+}) {
+  return (
+    <div className={css.batteryCard}>
+      <h3 className="ui-section-label">{title}</h3>
+      {runs.length === 0 ? (
+        <p className={css.muted}>Not set yet</p>
+      ) : (
+        <ul className={css.batteryList}>
+          {runs.map((run, i) => (
+            <li key={i} className={css.batteryRow}>
+              <span className={css.inningTag}>
+                <span className={css.posSwatch} style={{ background: POSITION_SWATCH[position] }} aria-hidden="true" />
+                {run.start === run.end ? `Inn ${run.start}` : `Inn ${run.start}–${run.end}`}
+              </span>
+              <span className={css.batteryName}>{run.name}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   )
 }
 
-const sectionLabel: React.CSSProperties = {
-  fontSize: '10px', fontWeight: 700, letterSpacing: '0.09em',
-  textTransform: 'uppercase', color: `rgba(var(--fg-rgb), 0.3)`,
-  marginBottom: '7px',
+/** Final score in a scoreboard: away team on top, home team below. */
+function Scoreboard({ teamName, opponent, score, result, location }: {
+  teamName: string
+  opponent: string
+  score: { us: number; them: number }
+  result: 'W' | 'L' | 'T' | null
+  location?: string | null
+}) {
+  const us   = { name: teamName, runs: score.us, us: true }
+  const them = { name: opponent, runs: score.them, us: false }
+  const rows = location === 'Away' ? [us, them] : [them, us]
+  const word = result === 'W' ? 'Win' : result === 'L' ? 'Loss' : 'Tie'
+  return (
+    <div className={css.scoreboard} role="group" aria-label={`Final score: ${teamName} ${score.us}, ${opponent} ${score.them}. ${word}.`}>
+      <div className={css.sbHead} aria-hidden="true">
+        <span>Final</span>
+        {result && <span className={css.sbResult}>{word}</span>}
+      </div>
+      {rows.map(r => (
+        <div key={r.name + r.us} className={css.sbRow} data-us={r.us || undefined} aria-hidden="true">
+          <span className={css.sbTeam}>{r.name}</span>
+          <span className={css.sbRuns}>{r.runs}</span>
+        </div>
+      ))}
+    </div>
+  )
 }

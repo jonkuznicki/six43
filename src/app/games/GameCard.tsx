@@ -7,6 +7,8 @@ import { createClient } from '../../lib/supabase'
 import { formatTime } from '../../lib/formatTime'
 import { parseScore } from '../../lib/parseScore'
 import { canDeleteGame, canEditGames, describeChangeError, type TeamRole } from '../../lib/teamAccess'
+import { ClipboardIcon, PrintIcon } from '../../components/ui/icons'
+import css from './games.module.css'
 
 function writeScore(notes: string | null, us: number, them: number): string {
   try {
@@ -16,11 +18,11 @@ function writeScore(notes: string | null, us: number, them: number): string {
   } catch { return JSON.stringify({ _score: { us, them } }) }
 }
 
-const STATUS: Record<string, { bg: string; color: string; label: string }> = {
-  scheduled:    { bg: 'var(--bg-card)',          color: `rgba(var(--fg-rgb), 0.5)`, label: 'Scheduled' },
-  lineup_ready: { bg: 'rgba(59,109,177,0.18)',   color: '#80B0E8',                  label: 'Lineup Ready' },
-  in_progress:  { bg: 'rgba(75,156,211,0.2)',    color: '#4B9CD3',                  label: 'Live' },
-  final:        { bg: 'rgba(45,106,53,0.2)',     color: '#6DB875',                  label: 'Final' },
+const STATUS: Record<string, { tone: string; label: string }> = {
+  scheduled:    { tone: 'neutral', label: 'Scheduled' },
+  lineup_ready: { tone: 'info',    label: 'Lineup Ready' },
+  in_progress:  { tone: 'warn',    label: 'Live' },
+  final:        { tone: 'good',    label: 'Final' },
 }
 
 export default function GameCard({ game, teamName, role }: { game: any; teamName: string; role: TeamRole | null }) {
@@ -44,6 +46,7 @@ export default function GameCard({ game, teamName, role }: { game: any; teamName
 
   const date = new Date(game.game_date + 'T12:00:00')
   const formatted = date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+  const chipMonth = date.toLocaleDateString('en-US', { month: 'short' })
 
   const isFinished = status === 'final' || status === 'in_progress'
   const lineupHref = `/games/${game.id}/lineup`
@@ -94,47 +97,46 @@ export default function GameCard({ game, teamName, role }: { game: any; teamName
   return (
     <>
       <div style={{
-        background: 'var(--bg-card)',
+        background: 'var(--surface)',
         border: isPlaceholder
-          ? `1px dashed ${isStale ? 'rgba(232,112,96,0.45)' : 'rgba(var(--fg-rgb), 0.2)'}`
-          : isUpcoming
-            ? '0.5px solid var(--border-md)'
-            : '0.5px solid var(--border-subtle)',
-        borderRadius: '10px', marginBottom: '8px', display: 'flex', overflow: 'hidden',
-        opacity: isFinal ? 0.7 : 1,
+          ? `1px dashed ${isStale ? 'var(--status-bad)' : 'var(--border-strong)'}`
+          : '1px solid var(--border)',
+        boxShadow: isPlaceholder ? 'none' : 'var(--shadow-card)',
+        borderRadius: '14px', marginBottom: '8px', display: 'flex', overflow: 'hidden',
       }}>
         {/* Main card area */}
-        <Link href={`/games/${game.id}/lineup`} style={{ textDecoration: 'none', flex: 1, padding: '14px 16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
+        <Link href={`/games/${game.id}/lineup`} style={{ textDecoration: 'none', flex: 1, minWidth: 0, padding: '12px 12px 12px 12px', color: 'var(--fg)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+            <span className={css.dateChip} aria-hidden="true">
+              <span className={css.chipMonth}>{chipMonth}</span>
+              <span className={css.chipDay}>{date.getDate()}</span>
+            </span>
+            <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: isUpcoming ? '16px' : '14px', fontWeight: isUpcoming ? 600 : 400, color: 'var(--fg)' }}>
+                <span style={{ fontSize: '16px', fontWeight: isUpcoming ? 600 : 500, color: isUpcoming ? 'var(--fg)' : 'var(--fg-muted)' }}>
                   {isPlaceholder ? game.opponent : `vs ${game.opponent}`}
                 </span>
                 {isPlaceholder && (
                   <span style={{
                     fontSize: '10px', fontWeight: 700, padding: '2px 6px', borderRadius: '20px',
-                    background: isStale ? 'rgba(232,112,96,0.1)' : 'rgba(var(--fg-rgb),0.06)',
-                    color: isStale ? '#E87060' : `rgba(var(--fg-rgb), 0.4)`,
-                    border: `0.5px solid ${isStale ? 'rgba(232,112,96,0.3)' : 'rgba(var(--fg-rgb), 0.15)'}`,
+                    background: isStale ? 'var(--status-bad-bg)' : 'var(--status-neutral-bg)',
+                    color: isStale ? 'var(--status-bad)' : 'var(--status-neutral)',
                   }}>
                     {isStale ? 'Needs swap' : 'TBD'}
                   </span>
                 )}
               </div>
-              <div style={{ fontSize: '12px', color: `rgba(var(--fg-rgb), ${isUpcoming ? '0.55' : '0.35'})` }}>
+              <div style={{ fontSize: '13px', color: 'var(--fg-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {formatted}{game.location ? ` · ${game.location}` : ''}
                 {game.game_time ? ` · ${formatTime(game.game_time)}` : ''}
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
               {!isPlaceholder && (
-                <span style={{ fontSize: '11px', fontWeight: 500, padding: '2px 8px',
-                  borderRadius: '4px', background: sc.bg, color: sc.color }}>
+                <span className="ui-pill" data-tone={sc.tone} style={{ padding: '2px 8px', fontSize: '11px' }}>
                   {sc.label}
                 </span>
               )}
-              <span style={{ color: `rgba(var(--fg-rgb), 0.25)`, fontSize: '16px' }}>›</span>
             </div>
           </div>
         </Link>
@@ -145,9 +147,9 @@ export default function GameCard({ game, teamName, role }: { game: any; teamName
           border: 'none', borderLeft: '0.5px solid var(--border-subtle)',
           background: 'transparent', cursor: 'pointer',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          color: `rgba(var(--fg-rgb), 0.3)`, fontSize: '16px', padding: 0,
+          color: 'var(--fg-muted)', fontSize: '16px', padding: 0,
           letterSpacing: '1px',
-        }}>
+        }} aria-label={`More actions: vs ${game.opponent}`}>
           ···
         </button>
 
@@ -162,11 +164,12 @@ export default function GameCard({ game, teamName, role }: { game: any; teamName
               flexShrink: 0, width: '36px', textDecoration: 'none',
               borderLeft: '0.5px solid var(--border-subtle)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              color: `rgba(var(--fg-rgb), 0.35)`, fontSize: '15px',
+              color: 'var(--fg-muted)', fontSize: '15px',
             }}
             title="Print lineup"
+            aria-label="Print lineup"
           >
-            🖨
+            <PrintIcon size={18} />
           </Link>
         )}
 
@@ -175,7 +178,7 @@ export default function GameCard({ game, teamName, role }: { game: any; teamName
           <button onClick={openScore} disabled={!canEdit} style={{
             flexShrink: 0, width: '72px',
             border: 'none', borderLeft: '0.5px solid var(--border-subtle)',
-            background: score != null ? 'rgba(45,106,53,0.06)' : 'transparent',
+            background: score != null ? 'var(--status-good-bg)' : 'transparent',
             cursor: canEdit ? 'pointer' : 'default', display: 'flex', flexDirection: 'column',
             alignItems: 'center', justifyContent: 'center', gap: '2px', padding: 0,
           }}>
@@ -184,14 +187,14 @@ export default function GameCard({ game, teamName, role }: { game: any; teamName
                 <div style={{ fontSize: '17px', fontWeight: 800, color: 'var(--fg)', lineHeight: 1 }}>
                   {score.us}–{score.them}
                 </div>
-                <div style={{ fontSize: '9px', color: `rgba(var(--fg-rgb), 0.35)`,
+                <div style={{ fontSize: '10px', color: 'var(--fg-muted)',
                   textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                   score
                 </div>
               </>
             ) : (
-              <div style={{ fontSize: '10px', color: `rgba(var(--fg-rgb), 0.3)`,
-                textAlign: 'center', lineHeight: 1.4, padding: '0 8px' }}>
+              <div style={{ fontSize: '11px', color: 'var(--fg-muted)',
+                textAlign: 'center', lineHeight: 1.35, padding: '0 8px' }}>
                 {canEdit ? <>Add<br />score</> : 'No score'}
               </div>
             )}
@@ -200,15 +203,15 @@ export default function GameCard({ game, teamName, role }: { game: any; teamName
           <Link href={lineupHref} style={{
             flexShrink: 0, width: '72px', textDecoration: 'none',
             borderLeft: '0.5px solid var(--border-subtle)',
-            background: status === 'lineup_ready' ? 'rgba(59,109,177,0.08)' : 'transparent',
+            background: status === 'lineup_ready' ? 'var(--status-info-bg)' : 'transparent',
             display: 'flex', flexDirection: 'column',
             alignItems: 'center', justifyContent: 'center', gap: '3px', padding: 0,
           }}>
-            <div style={{ fontSize: '18px', lineHeight: 1 }}>
-              {status === 'lineup_ready' ? '✓' : '📋'}
+            <div style={{ fontSize: '18px', lineHeight: 1, color: status === 'lineup_ready' ? 'var(--status-info)' : 'var(--accent)' }} aria-hidden="true">
+              {status === 'lineup_ready' ? '✓' : <ClipboardIcon size={20} />}
             </div>
-            <div style={{ fontSize: '10px',
-              color: status === 'lineup_ready' ? '#80B0E8' : 'var(--accent)',
+            <div style={{ fontSize: '11px',
+              color: status === 'lineup_ready' ? 'var(--status-info)' : 'var(--accent)',
               fontWeight: 600, textAlign: 'center', lineHeight: 1.3 }}>
               {lineupLabel}
             </div>
@@ -277,23 +280,23 @@ export default function GameCard({ game, teamName, role }: { game: any; teamName
             )}
 
             {actionError && (
-              <div role="alert" style={{ fontSize: '13px', color: '#E87060', marginBottom: '8px' }}>{actionError}</div>
+              <div role="alert" style={{ fontSize: '13px', color: 'var(--status-bad)', marginBottom: '8px' }}>{actionError}</div>
             )}
 
             {!canDelete ? null : !confirmDelete ? (
               <button onClick={() => setConfirmDelete(true)} style={{
                 width: '100%', padding: '12px 14px', borderRadius: '8px',
-                border: '0.5px solid rgba(192,57,43,0.3)', background: 'rgba(192,57,43,0.06)',
-                color: '#E87060', fontSize: '14px', cursor: 'pointer', textAlign: 'left',
+                border: '1px solid var(--status-bad)', background: 'var(--status-bad-bg)',
+                color: 'var(--status-bad)', fontSize: '14px', cursor: 'pointer', textAlign: 'left',
               }}>
                 Delete game
               </button>
             ) : (
               <div style={{
                 padding: '12px 14px', borderRadius: '8px',
-                background: 'rgba(192,57,43,0.08)', border: '0.5px solid rgba(192,57,43,0.3)',
+                background: 'var(--status-bad-bg)', border: '1px solid var(--status-bad)',
               }}>
-                <div style={{ fontSize: '13px', color: '#E87060', marginBottom: '10px' }}>
+                <div style={{ fontSize: '13px', color: 'var(--status-bad)', marginBottom: '10px' }}>
                   Delete this game? This cannot be undone.
                 </div>
                 <div style={{ display: 'flex', gap: '8px' }}>
@@ -304,7 +307,7 @@ export default function GameCard({ game, teamName, role }: { game: any; teamName
                   }}>Cancel</button>
                   <button onClick={deleteGame} disabled={deleting} style={{
                     flex: 1, padding: '9px', borderRadius: '6px', border: 'none',
-                    background: '#C0392B', color: 'white', fontSize: '13px', fontWeight: 700,
+                    background: 'var(--status-bad)', color: 'var(--bg2)', fontSize: '13px', fontWeight: 700,
                     cursor: deleting ? 'not-allowed' : 'pointer', opacity: deleting ? 0.7 : 1,
                   }}>{deleting ? 'Deleting…' : 'Yes, delete'}</button>
                 </div>
@@ -365,7 +368,7 @@ export default function GameCard({ game, teamName, role }: { game: any; teamName
             </div>
 
             {actionError && (
-              <div role="alert" style={{ fontSize: '13px', color: '#E87060', marginBottom: '10px' }}>{actionError}</div>
+              <div role="alert" style={{ fontSize: '13px', color: 'var(--status-bad)', marginBottom: '10px' }}>{actionError}</div>
             )}
             <div style={{ display: 'flex', gap: '8px' }}>
               <button onClick={() => setShowScore(false)} style={{

@@ -14,9 +14,12 @@ type GameFields = { opponent: string; game_date: string; game_time: string | nul
  *  `initiallyOpen` + `onClose` let a caller open the editor from its own
  *  control (e.g. a menu) and unmount it when it closes; `onSaved` receives
  *  the saved fields so a client-rendered page can update without a reload. */
-export default function GameEditButton({ game, canDelete = true, initiallyOpen = false, onClose, onSaved }: {
+export default function GameEditButton({ game, canDelete = true, initiallyOpen = false, onClose, onSaved, triggerClassName, triggerLabel = 'Edit' }: {
   game: any
   canDelete?: boolean
+  /** Brand styling for the closed-state button (e.g. 'ui-btn ui-btn-secondary'); replaces the inline look. */
+  triggerClassName?: string
+  triggerLabel?: string
   initiallyOpen?: boolean
   onClose?: () => void
   onSaved?: (fields: GameFields) => void
@@ -67,7 +70,9 @@ export default function GameEditButton({ game, canDelete = true, initiallyOpen =
     router.push('/games')
   }
 
-  if (!open) return (
+  if (!open) return triggerClassName ? (
+    <button type="button" onClick={() => setOpen(true)} className={triggerClassName}>{triggerLabel}</button>
+  ) : (
     <button onClick={() => setOpen(true)} style={{
       fontSize: '12px', padding: '3px 10px', borderRadius: '4px',
       border: '0.5px solid var(--border-strong)', background: 'transparent',
@@ -88,7 +93,7 @@ export default function GameEditButton({ game, canDelete = true, initiallyOpen =
         <div style={{ fontSize: '16px', fontWeight: 700, marginBottom: '1.25rem', color: 'var(--fg)' }}>Edit game</div>
 
         {error && (
-          <div style={{ fontSize: '12px', color: '#E87060', background: 'rgba(192,57,43,0.15)',
+          <div style={{ fontSize: '12px', color: 'var(--status-bad)', background: 'rgba(192,57,43,0.15)',
             border: '0.5px solid rgba(192,57,43,0.3)', borderRadius: '6px',
             padding: '8px 12px', marginBottom: '12px' }}>{error}</div>
         )}
@@ -152,7 +157,7 @@ export default function GameEditButton({ game, canDelete = true, initiallyOpen =
             border: '0.5px solid rgba(192,57,43,0.25)',
             borderRadius: '8px', textAlign: 'center',
           }}>
-            <div style={{ fontSize: '13px', color: '#E87060', marginBottom: '10px' }}>
+            <div style={{ fontSize: '13px', color: 'var(--status-bad)', marginBottom: '10px' }}>
               Delete this game? This cannot be undone.
             </div>
             <div style={{ display: 'flex', gap: '8px' }}>
@@ -177,7 +182,7 @@ export default function GameEditButton({ game, canDelete = true, initiallyOpen =
 function Label({ text, children }: { text: string; children: React.ReactNode }) {
   return (
     <div>
-      <div style={{ fontSize: '11px', color: `rgba(var(--fg-rgb), 0.4)`, marginBottom: '4px' }}>{text}</div>
+      <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--fg-muted)', marginBottom: '4px' }}>{text}</div>
       {children}
     </div>
   )

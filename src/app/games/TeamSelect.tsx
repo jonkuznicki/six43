@@ -7,10 +7,13 @@ export default function TeamSelect({
   teams,
   selectedTeamId,
   basePath = '/games',
+  className,
 }: {
   teams: { id: string; name: string }[]
   selectedTeamId: string | null
   basePath?: string
+  /** When given (e.g. 'ui-select'), replaces the default inline look. */
+  className?: string
 }) {
   const router = useRouter()
 
@@ -18,12 +21,14 @@ export default function TeamSelect({
 
   return (
     <select
+      aria-label="Team"
+      className={className}
       value={selectedTeamId ?? ''}
       onChange={e => {
         setSelectedTeamId(e.target.value)
         router.push(`${basePath}?teamId=${e.target.value}`)
       }}
-      style={{
+      style={className ? { width: '100%' } : {
         width: '100%', padding: '9px 12px', borderRadius: '8px',
         border: '0.5px solid var(--border-md)',
         background: 'var(--bg-card)', color: 'var(--fg)',

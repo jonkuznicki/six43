@@ -14,70 +14,114 @@
   }
 }
 
-/* ── Color tokens (dark = default) ── */
+/* ── Color tokens (dark = default) ──
+   Six43 brand: forest #0B3D2E, cream #F7EAD2, clay #B23A2B, charcoal #2E2E2E
+   (src/styles/brand.css). Light = warm cream surfaces, charcoal text, forest
+   accents. Dark = forest-charcoal surfaces, cream text, sage accents.
+   Text tokens (--fg, --fg-muted, --fg-subtle) meet WCAG AA on --bg, --bg2
+   and --surface. Position colors live in the lineup code and are unchanged. */
 :root {
   color-scheme: dark;
-  --bg: #0B1F3A;
-  --bg2: #132844;
-  --bg-card: rgba(255,255,255,0.04);
-  --bg-card-alt: rgba(255,255,255,0.02);
-  --bg-input: rgba(255,255,255,0.06);
-  --fg: #EDF2F7;
-  --fg-rgb: 237, 242, 247;
-  --accent: #4B9CD3;
-  --accent-rgb: 75, 156, 211;
-  --accent-text: #0B1F3A;
-  --border-subtle: rgba(237,242,247,0.08);
-  --border: rgba(237,242,247,0.1);
-  --border-md: rgba(237,242,247,0.15);
-  --border-strong: rgba(237,242,247,0.2);
-  --nav-bg: rgba(11,31,58,0.96);
+  --bg: #101A16;
+  --bg2: #17231E;
+  --surface: #17231E;
+  --surface-2: #1F2D27;
+  --bg-card: rgba(243,234,218,0.04);
+  --bg-card-alt: rgba(243,234,218,0.02);
+  --bg-input: rgba(243,234,218,0.06);
+  --fg: #F3EADA;
+  --fg-rgb: 243, 234, 218;
+  --fg-muted: rgba(243,234,218,0.72);
+  --fg-subtle: rgba(243,234,218,0.58);
+  --heading: #F3EADA;
+  --accent: #9BD3B1;
+  --accent-rgb: 155, 211, 177;
+  --accent-text: #0B3D2E;
+  --border-subtle: rgba(243,234,218,0.07);
+  --border: rgba(243,234,218,0.1);
+  --border-md: rgba(243,234,218,0.15);
+  --border-strong: rgba(243,234,218,0.22);
+  --nav-bg: #0C1512;
 
-  /* Semantic status colors — meaning only, never a navigation/brand accent.
-     Values match what Data Hub/Rankings already used inline; promoted here
-     so every screen shares one definition instead of re-declaring its own. */
-  --status-good: #6DB875;
-  --status-good-bg: rgba(109,184,117,0.15);
-  --status-warn: #E8A020;
-  --status-warn-bg: rgba(232,160,32,0.15);
-  --status-bad: #e05252;
-  --status-bad-bg: rgba(224,82,82,0.15);
-  --status-info: var(--accent);
-  --status-info-bg: rgba(75,156,211,0.12);
-  --status-neutral: rgba(237,242,247,0.5);
-  --status-neutral-bg: rgba(237,242,247,0.08);
+  /* Brand roles */
+  --primary-bg: #1A5E45;
+  --primary-fg: #F7EAD2;
+  --primary-hover: #1F6B4F;
+  --primary-border: #2E7D5F;
+  --tonal-bg: rgba(243,234,218,0.07);
+  --tonal-hover: rgba(243,234,218,0.12);
+  --nav-active-bg: rgba(155,211,177,0.13);
+  --nav-active-fg: #BFE5CD;
+  --nav-indicator: #9BD3B1;
+  --clay: #D65A49;
+  --scoreboard-bg: #0F4534;
+  --scoreboard-fg: #F7EAD2;
+  --focus-ring: #9BD3B1;
+  --shadow-card: none;
+  --shadow-pop: 0 16px 40px rgba(0,0,0,0.5);
+
+  /* Semantic status colors — meaning only, never a navigation/brand accent. */
+  --status-good: #9BD3B1;
+  --status-good-bg: rgba(155,211,177,0.14);
+  --status-warn: #F0C26A;
+  --status-warn-bg: rgba(240,194,106,0.14);
+  --status-bad: #EF8A78;
+  --status-bad-bg: rgba(239,138,120,0.14);
+  --status-info: #9CC3E6;
+  --status-info-bg: rgba(156,195,230,0.14);
+  --status-neutral: rgba(243,234,218,0.72);
+  --status-neutral-bg: rgba(243,234,218,0.08);
 }
 
 html[data-theme="light"] {
   color-scheme: light;
-  --bg: #EBF0F7;
-  --bg2: #ffffff;
-  --bg-card: rgba(0,0,0,0.04);
-  --bg-card-alt: rgba(0,0,0,0.025);
-  --bg-input: rgba(0,0,0,0.06);
-  --fg: #0B1F3A;
-  --fg-rgb: 11, 31, 58;
-  --accent: #2B7AB5;
-  --accent-rgb: 43, 122, 181;
-  --accent-text: #ffffff;
-  --border-subtle: rgba(11,31,58,0.07);
-  --border: rgba(11,31,58,0.1);
-  --border-md: rgba(11,31,58,0.14);
-  --border-strong: rgba(11,31,58,0.2);
-  --nav-bg: rgba(235,240,247,0.96);
+  --bg: #F8F3E8;
+  --bg2: #FFFDF8;
+  --surface: #FFFDF8;
+  --surface-2: #F2EBDD;
+  --bg-card: rgba(46,46,46,0.035);
+  --bg-card-alt: rgba(46,46,46,0.02);
+  --bg-input: rgba(46,46,46,0.05);
+  --fg: #2E2E2E;
+  --fg-rgb: 46, 46, 46;
+  --fg-muted: #5E5A52;
+  --fg-subtle: #6E685F;
+  --heading: #0B3D2E;
+  --accent: #0B3D2E;
+  --accent-rgb: 11, 61, 46;
+  --accent-text: #F7EAD2;
+  --border-subtle: rgba(46,46,46,0.07);
+  --border: rgba(46,46,46,0.1);
+  --border-md: rgba(46,46,46,0.15);
+  --border-strong: rgba(46,46,46,0.22);
+  --nav-bg: #F1E8D6;
 
-  /* Semantic status colors — darker/desaturated slightly vs. dark mode for
-     contrast against a light background; same hue identity throughout. */
-  --status-good: #3f8a52;
-  --status-good-bg: rgba(63,138,82,0.12);
-  --status-warn: #a6741f;
-  --status-warn-bg: rgba(166,116,31,0.13);
-  --status-bad: #b23b3b;
-  --status-bad-bg: rgba(178,59,59,0.12);
-  --status-info: var(--accent);
-  --status-info-bg: rgba(43,122,181,0.10);
-  --status-neutral: rgba(11,31,58,0.5);
-  --status-neutral-bg: rgba(11,31,58,0.06);
+  --primary-bg: #0B3D2E;
+  --primary-fg: #F7EAD2;
+  --primary-hover: #0F4E3B;
+  --primary-border: #0B3D2E;
+  --tonal-bg: rgba(11,61,46,0.07);
+  --tonal-hover: rgba(11,61,46,0.12);
+  --nav-active-bg: rgba(11,61,46,0.1);
+  --nav-active-fg: #0B3D2E;
+  --nav-indicator: #0B3D2E;
+  --clay: #B23A2B;
+  --scoreboard-bg: #0B3D2E;
+  --scoreboard-fg: #F7EAD2;
+  --focus-ring: #0B3D2E;
+  --shadow-card: 0 1px 2px rgba(46,46,46,0.05), 0 2px 8px rgba(46,46,46,0.04);
+  --shadow-pop: 0 12px 32px rgba(46,46,46,0.16), 0 2px 6px rgba(46,46,46,0.08);
+
+  --status-good: #2D6A47;
+  --status-good-bg: #E2EFE5;
+  --status-warn: #85560A;
+  --status-warn-bg: #F7EACC;
+  --status-bad: #A8322A;
+  --status-bad-bg: #F6E0DA;
+  --status-info: #2F5D8A;
+  --status-info-bg: #E3ECF5;
+  --status-neutral: #5E5A52;
+  --status-neutral-bg: #EEE7D8;
 }
 
 /* ── Native select/option dark mode fix ── */
@@ -108,9 +152,7 @@ select option {
     left: 0; top: 0; bottom: 0;
     width: 220px;
     background: var(--nav-bg);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    border-right: 0.5px solid var(--border);
+    border-right: 1px solid var(--border);
     z-index: 100;
   }
 
@@ -188,15 +230,15 @@ select option {
   .games-desktop-layout {
     display: flex !important;
     align-items: flex-start;
-    border-top: 0.5px solid var(--border);
-    margin: 0.75rem -1.5rem 0;
+    border-top: 1px solid var(--border);
+    margin: 0 -1.75rem;
   }
 
   .games-list-panel {
-    width: 300px;
+    width: 330px;
     flex-shrink: 0;
-    border-right: 0.5px solid var(--border);
-    padding: 0.75rem 0.75rem 3rem;
+    border-right: 1px solid var(--border);
+    padding: 1rem 0.75rem 3rem 1rem;
     position: sticky;
     top: 0;
     height: 100vh;
@@ -206,7 +248,7 @@ select option {
   .games-preview-panel {
     flex: 1;
     min-width: 0;
-    padding: 1.5rem 2rem 3rem;
+    padding: 1.25rem 1.75rem 3rem;
   }
 }
 
@@ -370,4 +412,155 @@ body.eval-standalone {
   .tryout-sidebar  { display: none !important; }
   .tryout-content  { margin-left: 0 !important; }
   body { padding-bottom: 0 !important; }
+}
+
+/* ── Six43 shared UI ──────────────────────────────────────────────────────────
+   Reusable brand styling for app screens. Pages adopt these one at a time;
+   anything not using them keeps its existing inline styles. */
+
+/* Brand typography: Inter for the interface, Bitter for headings.
+   ThemeProvider puts .app-type (and the next/font variables) around the app. */
+.app-type {
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+.app-type :where(h1, h2) { font-family: var(--font-display); }
+/* Older screens set an inline generic 'sans-serif'; give them the brand UI font
+   without touching each page. (Monospace and system-font stacks are left alone.) */
+.app-type [style*="font-family: sans-serif"] { font-family: var(--font-ui) !important; }
+.font-display { font-family: var(--font-display); }
+
+:where(.app-type) :focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Show one of two elements per theme (e.g. the wordmark's light/dark artwork). */
+html[data-theme="light"] .theme-dark-only,
+html:not([data-theme="light"]) .theme-light-only { display: none !important; }
+
+/* Buttons */
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.ui-btn svg { flex-shrink: 0; }
+.ui-btn-sm { min-height: 34px; padding: 0 12px; font-size: 13px; border-radius: 9px; }
+.ui-btn-lg { min-height: 46px; padding: 0 22px; font-size: 15px; border-radius: 12px; }
+
+.ui-btn-primary { background: var(--primary-bg); color: var(--primary-fg); border-color: var(--primary-border); }
+.ui-btn-primary:hover { background: var(--primary-hover); }
+.ui-btn-secondary { background: var(--surface); color: var(--fg); border-color: var(--border-md); }
+.ui-btn-secondary:hover { background: var(--surface-2); border-color: var(--border-strong); }
+.ui-btn-tonal { background: var(--tonal-bg); color: var(--fg); }
+.ui-btn-tonal:hover { background: var(--tonal-hover); }
+.ui-btn-quiet { background: transparent; color: var(--fg-muted); }
+.ui-btn-quiet:hover { background: var(--tonal-bg); color: var(--fg); }
+.ui-btn-danger { background: transparent; color: var(--status-bad); }
+.ui-btn-danger:hover { background: var(--status-bad-bg); }
+.ui-btn-danger-solid { background: var(--status-bad); color: var(--bg2); }
+
+.ui-btn:disabled,
+.ui-btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+.ui-btn[aria-busy="true"] { cursor: progress; }
+
+/* Cards and section headings */
+.ui-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-card);
+}
+.ui-section-label {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-subtle);
+}
+
+/* Status pills (same tones as components/ui/StatusPill) */
+.ui-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
+  background: var(--status-neutral-bg);
+  color: var(--status-neutral);
+}
+.ui-pill::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.ui-pill[data-tone="good"]    { background: var(--status-good-bg);    color: var(--status-good); }
+.ui-pill[data-tone="warn"]    { background: var(--status-warn-bg);    color: var(--status-warn); }
+.ui-pill[data-tone="bad"]     { background: var(--status-bad-bg);     color: var(--status-bad); }
+.ui-pill[data-tone="info"]    { background: var(--status-info-bg);    color: var(--status-info); }
+
+/* Form controls */
+.ui-select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 40px;
+  padding: 0 36px 0 12px;
+  border: 1px solid var(--border-md);
+  border-radius: 10px;
+  background-color: var(--surface);
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ui-select:hover { border-color: var(--border-strong); }
+
+/* Empty and loading states */
+.ui-empty {
+  padding: 2.5rem 1.5rem;
+  border: 1px dashed var(--border-md);
+  border-radius: 16px;
+  text-align: center;
+  color: var(--fg-muted);
+  font-size: 14px;
+}
+.ui-skeleton {
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--tonal-bg) 25%, var(--tonal-hover) 50%, var(--tonal-bg) 75%);
+  background-size: 200% 100%;
+  animation: ui-shimmer 1.2s ease-in-out infinite;
+}
+@keyframes ui-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-btn { transition: none; }
+  .ui-skeleton { animation: none; }
 }

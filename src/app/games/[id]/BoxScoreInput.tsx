@@ -97,20 +97,17 @@ export default function BoxScoreInput({
 
   return (
     <div style={{ marginTop: '1.25rem' }}>
-      <div style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.08em',
-        textTransform: 'uppercase', color: `rgba(var(--fg-rgb), 0.35)`, marginBottom: '8px' }}>
-        Score
-      </div>
+      <div className="ui-section-label">Line score</div>
 
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', marginBottom: '4px', paddingRight: '48px' }}>
         <div style={{ width: nameW, flexShrink: 0 }} />
         {innings.map(i => (
           <div key={i} style={{ width: cellW, flexShrink: 0, textAlign: 'center',
-            fontSize: '10px', color: `rgba(var(--fg-rgb), 0.3)` }}>{i + 1}</div>
+            fontSize: '11px', fontWeight: 600, color: 'var(--fg-subtle)' }}>{i + 1}</div>
         ))}
         <div style={{ width: 42, flexShrink: 0, textAlign: 'center',
-          fontSize: '10px', color: `rgba(var(--fg-rgb), 0.3)`, marginLeft: '4px' }}>R</div>
+          fontSize: '11px', fontWeight: 700, color: 'var(--fg-subtle)', marginLeft: '4px' }}>R</div>
       </div>
 
       <ScoreRow
@@ -124,7 +121,7 @@ export default function BoxScoreInput({
         nameW={nameW} cellW={cellW} onChange={bottomRow.onChange} readOnly={readOnly}
       />
       {saveError && (
-        <div role="alert" style={{ fontSize: '12px', color: '#E87060', marginTop: '6px' }}>{saveError}</div>
+        <div role="alert" style={{ fontSize: '12px', color: 'var(--status-bad)', marginTop: '6px' }}>{saveError}</div>
       )}
     </div>
   )

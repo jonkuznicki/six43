@@ -6,6 +6,10 @@ import TeamSelect from './TeamSelect'
 import GamesDesktopLayout from './GamesDesktopLayout'
 import SyncPanel from './SyncPanel'
 import { canEditGames, loadTeamRole } from '../../lib/teamAccess'
+import { parseScore, gameResult } from '../../lib/parseScore'
+import { formatTime } from '../../lib/formatTime'
+import { DownloadIcon, PlusIcon, TrophyIcon } from '../../components/ui/icons'
+import g from './games.module.css'
 
 export const dynamic = 'force-dynamic'
 
@@ -81,6 +85,20 @@ export default async function GamesPage({
   const firstUpcomingIdx = allGames.findIndex(g => g.game_date > today || (g.game_date === today && g.status !== 'final'))
   const teamName = selectedTeam?.name ?? 'Us'
 
+  // Season record from final scores, and the next game, for the header.
+  const record = { W: 0, L: 0, T: 0 }
+  for (const game of allGames) {
+    const score = game.status === 'final' ? parseScore(game.notes) : null
+    if (score) record[gameResult(score)]++
+  }
+  const hasRecord = record.W + record.L + record.T > 0
+  const nextGame = firstUpcomingIdx >= 0 ? allGames[firstUpcomingIdx] : null
+  const nextLabel = nextGame
+    ? new Date(nextGame.game_date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+      + (nextGame.game_time ? ` · ${formatTime(nextGame.game_time)}` : '')
+    : null
+  const teamQuery = selectedTeamId ? `?teamId=${selectedTeamId}` : ''
+
   const showGettingStarted = teams.length === 0 || !season || allGames.length === 0
 
   const steps = [
@@ -115,172 +133,94 @@ export default async function GamesPage({
   ]
 
   return (
-    <main
-      className="games-page-main"
-      style={{
-        minHeight: '100vh', background: 'var(--bg)', color: 'var(--fg)',
-        fontFamily: 'sans-serif', padding: '1.5rem 1.5rem 6rem',
-        maxWidth: '480px', margin: '0 auto',
-      }}
-    >
+    <main className={`games-page-main ${g.main}`}>
 
-      {/* Header */}
-      {season && (
-        <div style={{ marginBottom: '0.25rem' }}>
-          <span style={{ fontSize: '13px', color: `rgba(var(--fg-rgb), 0.45)` }}>
-            {season.name}
-          </span>
+      {/* Header + actions. On phones the actions bar sits directly in <main> so it can stick. */}
+      <div className={g.headerRow}>
+        <div className={g.titleBlock}>
+          <div className={g.eyebrow}>
+            {season ? <span>{season.name}</span> : <span>Games</span>}
+            {season && <><span className={g.eyebrowSep} aria-hidden="true">·</span><span>{allGames.length} {allGames.length === 1 ? 'game' : 'games'}</span></>}
+          </div>
+          <h1 className={g.title}>{selectedTeam?.name ?? 'Games'}</h1>
+          {(hasRecord || nextGame) && (
+            <ul className={g.facts}>
+              {hasRecord && <li>Record <b>{record.W}–{record.L}{record.T ? `–${record.T}` : ''}</b></li>}
+              {nextGame && <li>Next game <b>{nextLabel}</b> vs {nextGame.opponent}</li>}
+            </ul>
+          )}
         </div>
-      )}
 
-      <TeamSelect teams={teams} selectedTeamId={selectedTeamId} />
+        {teams.length > 1 && (
+          <div className={g.teamSelect}>
+            <TeamSelect teams={teams} selectedTeamId={selectedTeamId} className="ui-select" />
+          </div>
+        )}
 
-      {teams.length === 1 && (
-        <p style={{ color: `rgba(var(--fg-rgb), 0.45)`, fontSize: '13px', marginBottom: '1.5rem' }}>
-          {selectedTeam?.name} · {games?.length ?? 0} games
-        </p>
-      )}
+        {/* Actions — sticky below the app header on phones */}
+        {season && canEdit && (
+          <div id="games-sticky-bar" className={g.actions}>
+            <Link href={`/games/new${teamQuery}`} className="ui-btn ui-btn-primary">
+              <PlusIcon size={18} /> New Game
+            </Link>
+            <Link href={`/tournaments/new${teamQuery}`} className="ui-btn ui-btn-secondary">
+              <TrophyIcon size={18} /> Tournament
+            </Link>
+            {(season as any).webcal_url ? (
+              <div className={g.syncWrap}>
+                <SyncPanel
+                  seasonId={season.id} teamId={selectedTeamId} canDeleteGames={role === 'owner'}
+                  buttonClassName="ui-btn ui-btn-secondary" panelClassName={g.syncPanel}
+                />
+              </div>
+            ) : (
+              <Link href={`/games/import${teamQuery}`} className="ui-btn ui-btn-secondary">
+                <DownloadIcon size={18} /> GameChanger
+              </Link>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Getting started */}
       {showGettingStarted && (
-        <div style={{
-          background: 'var(--bg-card)',
-          border: '0.5px solid var(--border)',
-          borderRadius: '12px',
-          padding: '16px',
-          marginBottom: '1.5rem',
-        }}>
-          <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '12px' }}>
-            Getting started
-          </div>
+        <section className={`ui-card ${g.setup}`} aria-labelledby="getting-started">
+          <h2 id="getting-started" className={g.setupTitle}>Getting started</h2>
           {steps.map((step, i) => {
             const isNext = !step.done && steps.slice(0, i).every(s => s.done)
             return (
-              <div key={step.label} style={{
-                display: 'flex', gap: '10px', alignItems: 'flex-start',
-                marginBottom: i < steps.length - 1 ? '12px' : 0,
-                opacity: !step.done && !isNext ? 0.35 : 1,
-              }}>
-                {/* Step indicator */}
-                <div style={{
-                  width: '20px', height: '20px', borderRadius: '50%', flexShrink: 0,
-                  marginTop: '1px',
-                  background: step.done
-                    ? 'rgba(109,184,117,0.2)'
-                    : isNext ? 'rgba(75,156,211,0.15)' : 'var(--bg-input)',
-                  border: `0.5px solid ${step.done ? '#6DB875' : isNext ? 'var(--accent)' : 'var(--border-md)'}`,
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontSize: '10px', fontWeight: 700,
-                  color: step.done ? '#6DB875' : isNext ? 'var(--accent)' : `rgba(var(--fg-rgb), 0.3)`,
-                }}>
-                  {step.done ? '✓' : i + 1}
-                </div>
+              <div key={step.label} className={g.step} data-state={step.done ? 'done' : isNext ? 'next' : 'later'}>
+                <span className={g.stepNum} aria-hidden="true">{step.done ? '✓' : i + 1}</span>
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '2px',
-                    color: step.done ? `rgba(var(--fg-rgb), 0.5)` : 'var(--fg)',
-                    textDecoration: step.done ? 'line-through' : 'none',
-                  }}>
-                    {step.label}
+                  <div className={g.stepLabel}>
+                    {step.label}{step.done && <span className="sr-only"> (done)</span>}
                   </div>
-                  {!step.done && (
-                    <div style={{ fontSize: '11px', color: `rgba(var(--fg-rgb), 0.45)`, marginBottom: isNext ? '6px' : 0 }}>
-                      {step.detail}
-                    </div>
-                  )}
+                  {!step.done && <p className={g.stepDetail}>{step.detail}</p>}
                   {isNext && (
-                    <Link href={step.href} style={{
-                      display: 'inline-block', fontSize: '11px', fontWeight: 700,
-                      color: 'var(--accent-text)', background: 'var(--accent)',
-                      padding: '4px 10px', borderRadius: '4px', textDecoration: 'none',
-                    }}>
-                      {step.cta} →
-                    </Link>
+                    <Link href={step.href} className="ui-btn ui-btn-primary ui-btn-sm">{step.cta} →</Link>
                   )}
                 </div>
               </div>
             )
           })}
-        </div>
+        </section>
       )}
 
       {teams.length > 0 && (
         <>
           {/* No active season */}
           {!season && (
-            <div style={{
-              fontSize: '13px', color: '#E87060', background: 'rgba(192,57,43,0.10)',
-              border: '0.5px solid rgba(192,57,43,0.25)', borderRadius: '8px',
-              padding: '12px 14px', marginBottom: '1.25rem',
-            }}>
-              No active season for {selectedTeam?.name}.{' '}
-              <Link href="/settings" style={{ color: 'var(--accent)', textDecoration: 'none' }}>
-                Set one up in Settings →
-              </Link>
+            <div className={g.notice} data-tone="bad" role="status">
+              <span>
+                No active season for {selectedTeam?.name}.{' '}
+                <Link href="/settings">Set one up in Settings →</Link>
+              </span>
             </div>
           )}
 
           {season && !canEdit && (
-            <div style={{
-              fontSize: '12px', color: `rgba(var(--fg-rgb), 0.55)`, background: 'var(--bg-card)',
-              border: '0.5px solid var(--border)', borderRadius: '8px',
-              padding: '10px 12px', marginBottom: '0.75rem',
-            }}>
+            <div className={g.notice} role="status">
               View only — you can see {selectedTeam?.name ?? 'this team'}’s games and lineups, but not change them.
-            </div>
-          )}
-
-          {/* Buttons — sticky below app header */}
-          {season && canEdit && (
-            <div id="games-sticky-bar" style={{
-              position: 'sticky', top: 'var(--sticky-content-top)', zIndex: 30,
-              background: 'var(--nav-bg)',
-              backdropFilter: 'blur(14px)',
-              WebkitBackdropFilter: 'blur(14px)',
-              borderBottom: '0.5px solid var(--border)',
-              paddingTop: '0.75rem', paddingBottom: '0.75rem',
-              marginLeft: '-1.5rem', marginRight: '-1.5rem',
-              paddingLeft: '1.5rem', paddingRight: '1.5rem',
-              marginBottom: '0.75rem',
-            }}>
-              {/* Row 1: New game (full width) */}
-              <div style={{ marginBottom: '8px' }}>
-                <Link
-                  href={`/games/new${selectedTeamId ? `?teamId=${selectedTeamId}` : ''}`}
-                  style={{ textDecoration: 'none', display: 'block' }}
-                >
-                  <div style={{
-                    background: 'var(--accent)', color: 'var(--accent-text)', borderRadius: '8px',
-                    padding: '12px 16px', textAlign: 'center', fontWeight: 700, fontSize: '14px',
-                  }}>+ New game</div>
-                </Link>
-              </div>
-
-              {/* Row 2: Tournament + GameChanger */}
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <Link
-                  href={`/tournaments/new${selectedTeamId ? `?teamId=${selectedTeamId}` : ''}`}
-                  style={{ textDecoration: 'none', flex: 1 }}
-                >
-                  <div style={{
-                    background: 'var(--bg-card)', color: `rgba(var(--fg-rgb), 0.7)`,
-                    borderRadius: '8px', padding: '12px 16px', textAlign: 'center',
-                    fontSize: '13px', border: '0.5px solid var(--border-md)', whiteSpace: 'nowrap',
-                  }}>🏆 Tournament</div>
-                </Link>
-                {(season as any).webcal_url ? (
-                  <div style={{ flex: 1, marginTop: '-6px' }}>
-                    <SyncPanel seasonId={season.id} teamId={selectedTeamId} canDeleteGames={role === 'owner'} />
-                  </div>
-                ) : (
-                  <Link href={`/games/import${selectedTeamId ? `?teamId=${selectedTeamId}` : ''}`} style={{ textDecoration: 'none', flex: 1 }}>
-                    <div style={{
-                      borderRadius: '8px', padding: '12px 16px', textAlign: 'center',
-                      fontSize: '13px', border: '0.5px solid var(--border-md)',
-                      color: `rgba(var(--fg-rgb), 0.6)`, background: 'transparent', whiteSpace: 'nowrap',
-                    }}>↓ GameChanger</div>
-                  </Link>
-                )}
-              </div>
             </div>
           )}
 

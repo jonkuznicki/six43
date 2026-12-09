@@ -1,0 +1,689 @@
+/* Games page (/games): header, actions, game list and the selected-game card.
+   Shared buttons, cards and pills come from globals.css (.ui-*). */
+
+.main {
+  min-height: 100vh;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 7rem;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+/* ── Header ── */
+/* On phones the actions bar must be a direct child of <main> to stay sticky,
+   so the header row only becomes a box on wider screens. */
+.headerRow {
+  display: contents;
+}
+
+.titleBlock {
+  min-width: 0;
+  margin-bottom: 1rem;
+}
+
+.eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fg-subtle);
+}
+
+.eyebrowSep {
+  opacity: 0.6;
+}
+
+.title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--heading);
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  color: var(--fg-muted);
+}
+
+.facts b {
+  color: var(--fg);
+  font-weight: 650;
+}
+
+.teamSelect {
+  width: 100%;
+  margin-bottom: 1rem;
+}
+
+/* ── Actions ── */
+.actions {
+  position: sticky;
+  top: var(--sticky-content-top);
+  z-index: 30;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0 -1.25rem 1rem;
+  padding: 10px 1.25rem;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.actions > :first-child {
+  grid-column: 1 / -1;
+}
+
+.actions :global(.ui-btn) {
+  width: 100%;
+}
+
+.syncWrap {
+  position: relative;
+  min-width: 0;
+}
+
+.syncPanel {
+  margin-top: 8px;
+}
+
+/* ── Notices ── */
+.notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-bottom: 1rem;
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.45;
+  background: var(--status-info-bg);
+  color: var(--fg);
+}
+
+.notice[data-tone='bad'] {
+  background: var(--status-bad-bg);
+}
+
+.notice a {
+  color: var(--accent);
+  font-weight: 650;
+}
+
+/* ── Getting started ── */
+.setup {
+  padding: 18px;
+  margin-bottom: 1.25rem;
+}
+
+.setupTitle {
+  margin: 0 0 14px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--heading);
+}
+
+.step {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.step + .step {
+  margin-top: 14px;
+}
+
+.step[data-state='later'] {
+  opacity: 0.55;
+}
+
+.stepNum {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--tonal-bg);
+  color: var(--fg-muted);
+}
+
+.step[data-state='done'] .stepNum {
+  background: var(--status-good-bg);
+  color: var(--status-good);
+}
+
+.step[data-state='next'] .stepNum {
+  background: var(--primary-bg);
+  color: var(--primary-fg);
+}
+
+.stepLabel {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.step[data-state='done'] .stepLabel {
+  color: var(--fg-muted);
+  text-decoration: line-through;
+}
+
+.stepDetail {
+  margin: 2px 0 8px;
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+
+/* ── Game list ── */
+.listLabel {
+  margin: 1.1rem 0 6px;
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-subtle);
+}
+
+.listLabel:first-child {
+  margin-top: 0;
+}
+
+.tournament {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 4px 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.tournament:hover {
+  text-decoration: underline;
+}
+
+.rowWrap {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 3px;
+}
+
+.rowWrap[data-in-tournament] {
+  padding-left: 8px;
+}
+
+.row {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+
+.row:hover {
+  background: var(--tonal-bg);
+}
+
+.row[aria-pressed='true'] {
+  background: var(--surface);
+  border-color: var(--border-md);
+  box-shadow: var(--shadow-card);
+}
+
+.row[aria-pressed='true']::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--nav-indicator);
+}
+
+/* Calendar-style date chip */
+.dateChip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 44px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  background: var(--tonal-bg);
+  line-height: 1;
+}
+
+.row[aria-pressed='true'] .dateChip {
+  background: var(--primary-bg);
+  color: var(--primary-fg);
+}
+
+.chipMonth {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.chipDay {
+  margin-top: 2px;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.rowText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.opponent {
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row[data-final] .opponent {
+  font-weight: 500;
+  color: var(--fg-muted);
+}
+
+.rowMeta {
+  font-size: 13px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.warnMark {
+  margin-left: 6px;
+  color: var(--status-bad);
+}
+
+.rowStatus {
+  flex-shrink: 0;
+}
+
+.rowStatus :global(.ui-pill) {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.result {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-muted);
+}
+
+.result[data-result='W'] { color: var(--status-good); }
+.result[data-result='L'] { color: var(--status-bad); }
+
+.printLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  color: var(--fg-muted);
+}
+
+.printLink:hover {
+  background: var(--tonal-bg);
+  color: var(--fg);
+}
+
+/* ── Selected-game card ── */
+.preview {
+  padding: 1.75rem 2rem 1.5rem;
+}
+
+.previewHead {
+  margin-bottom: 1.25rem;
+}
+
+.previewWhen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--fg-muted);
+}
+
+.previewWhen > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.previewTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 6px;
+}
+
+.previewTitle {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--heading);
+}
+
+.section {
+  padding: 1.1rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.muted {
+  margin: 0;
+  font-size: 14px;
+  color: var(--fg-muted);
+}
+
+/* Innings-completion meter */
+.meter {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.meterCell {
+  flex: 1;
+  max-width: 44px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--tonal-bg);
+  color: var(--fg-subtle);
+}
+
+.meterCell[data-filled] {
+  background: var(--primary-bg);
+  color: var(--primary-fg);
+}
+
+.meterCaption {
+  font-size: 14px;
+  color: var(--fg-muted);
+}
+
+.meterCaption b {
+  color: var(--fg);
+}
+
+.meterDone {
+  color: var(--status-good);
+  font-weight: 650;
+}
+
+/* Pitchers / catchers */
+.battery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.batteryCard {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+}
+
+.batteryList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.batteryRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  min-width: 0;
+}
+
+.batteryName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inningTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 56px;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The position's existing color, used only as a marker (colors unchanged). */
+.posSwatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.absent {
+  font-size: 14px;
+  color: var(--fg-muted);
+}
+
+/* Scoreboard (final games) */
+.scoreboard {
+  margin-bottom: 1.25rem;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: var(--scoreboard-bg);
+  color: var(--scoreboard-fg);
+}
+
+.sbHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.sbResult {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(247, 234, 210, 0.16);
+  letter-spacing: 0.06em;
+  opacity: 1;
+}
+
+.sbRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.sbRow + .sbRow {
+  border-top: 1px solid rgba(247, 234, 210, 0.16);
+}
+
+.sbTeam {
+  font-size: 16px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sbRow[data-us] .sbTeam {
+  font-weight: 700;
+}
+
+.sbRuns {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Actions */
+.previewActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+
+.grow {
+  flex: 1;
+}
+
+.confirmDelete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--fg-muted);
+}
+
+.error {
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--status-bad);
+}
+
+.emptyPreview {
+  padding: 3rem 1rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row { transition: none; }
+}
+
+/* ── Tablet / desktop ── */
+@media (min-width: 768px) {
+  .main {
+    padding: 2rem 1.75rem 3rem;
+  }
+
+  .headerRow {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px 24px;
+    flex-wrap: wrap;
+    margin-bottom: 1.5rem;
+  }
+
+  .titleBlock {
+    margin-bottom: 0;
+  }
+
+  .title {
+    font-size: 34px;
+  }
+
+  .teamSelect {
+    width: auto;
+    min-width: 220px;
+  }
+
+  .actions {
+    position: static;
+    display: flex;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .actions :global(.ui-btn) {
+    width: auto;
+  }
+
+  /* GameChanger refresh results drop down under the button. */
+  .syncPanel {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    z-index: 40;
+    width: 420px;
+    max-width: 80vw;
+    margin-top: 0;
+    background: var(--surface) !important;
+    box-shadow: var(--shadow-pop);
+  }
+}

@@ -23,7 +23,11 @@ function fmtTime(t: string | null) {
 
 /** Rendered only for coaches who can edit games. Removing a game is owner-only
  *  (the database refuses others), so other coaches see removals but can't select them. */
-export default function SyncPanel({ seasonId, teamId, canDeleteGames }: { seasonId: string; teamId: string | null; canDeleteGames: boolean }) {
+export default function SyncPanel({ seasonId, teamId, canDeleteGames, buttonClassName, panelClassName }: {
+  seasonId: string; teamId: string | null; canDeleteGames: boolean
+  /** Optional brand styling: replaces the default inline look of the button / results panel. */
+  buttonClassName?: string; panelClassName?: string
+}) {
   const supabase = createClient()
   const [open, setOpen]       = useState(false)
   const [checking, setChecking] = useState(false)
@@ -132,10 +136,13 @@ export default function SyncPanel({ seasonId, teamId, canDeleteGames }: { season
   }
 
   return (
-    <div style={{ marginTop: '6px' }}>
+    <div style={buttonClassName ? undefined : { marginTop: '6px' }}>
       <button
+        type="button"
         onClick={open ? () => setOpen(false) : check}
-        style={{
+        aria-expanded={open}
+        className={buttonClassName}
+        style={buttonClassName ? { width: '100%' } : {
           width: '100%', padding: '8px 16px', borderRadius: '8px', cursor: 'pointer',
           border: '0.5px solid var(--border-subtle)', background: 'transparent',
           color: `rgba(var(--fg-rgb), 0.4)`, fontSize: '12px', textAlign: 'center',
@@ -145,7 +152,7 @@ export default function SyncPanel({ seasonId, teamId, canDeleteGames }: { season
       </button>
 
       {open && (
-        <div style={{
+        <div className={panelClassName} style={{
           marginTop: '8px', background: 'var(--bg-card)',
           border: '0.5px solid var(--border)', borderRadius: '10px', overflow: 'hidden',
         }}>
