@@ -113,7 +113,7 @@ export default function GameCard({ game, teamName, role }: { game: any; teamName
             </span>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '16px', fontWeight: isUpcoming ? 600 : 500, color: isUpcoming ? 'var(--fg)' : 'var(--fg-muted)' }}>
+                <span style={{ fontSize: '16px', fontWeight: isUpcoming ? 600 : 500, color: isUpcoming ? 'var(--fg)' : 'var(--fg-muted)', lineHeight: 1.25 }}>
                   {isPlaceholder ? game.opponent : `vs ${game.opponent}`}
                 </span>
                 {isPlaceholder && (
@@ -126,17 +126,16 @@ export default function GameCard({ game, teamName, role }: { game: any; teamName
                   </span>
                 )}
               </div>
-              <div style={{ fontSize: '13px', color: 'var(--fg-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {formatted}{game.location ? ` · ${game.location}` : ''}
-                {game.game_time ? ` · ${formatTime(game.game_time)}` : ''}
-              </div>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-              {!isPlaceholder && (
-                <span className="ui-pill" data-tone={sc.tone} style={{ padding: '2px 8px', fontSize: '11px' }}>
-                  {sc.label}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                {!isPlaceholder && (
+                  <span className="ui-pill" data-tone={sc.tone} style={{ padding: '1px 8px', fontSize: '11px', flexShrink: 0 }}>
+                    {sc.label}
+                  </span>
+                )}
+                <span style={{ fontSize: '13px', color: 'var(--fg-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {[date.toLocaleDateString('en-US', { weekday: 'short' }), game.game_time ? formatTime(game.game_time) : null, game.location || null].filter(Boolean).join(' · ')}
                 </span>
-              )}
+              </div>
             </div>
           </div>
         </Link>

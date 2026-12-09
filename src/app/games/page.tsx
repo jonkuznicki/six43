@@ -92,7 +92,7 @@ export default async function GamesPage({
     if (score) record[gameResult(score)]++
   }
   const hasRecord = record.W + record.L + record.T > 0
-  const nextGame = firstUpcomingIdx >= 0 ? allGames[firstUpcomingIdx] : null
+  const nextGame = allGames.find(game => game.game_date >= today && game.status !== 'final') ?? null
   const nextLabel = nextGame
     ? new Date(nextGame.game_date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
       + (nextGame.game_time ? ` · ${formatTime(nextGame.game_time)}` : '')

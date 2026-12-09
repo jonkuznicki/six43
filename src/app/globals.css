@@ -224,7 +224,11 @@ select option {
   .fairness-desktop-table { display: block !important; }
   .fairness-mobile-cards  { display: none  !important; }
 
-  /* Games two-panel layout */
+}
+
+/* Games two-panel layout: from 1000px, so the selected-game card has room
+   next to the sidebar and list. Narrower screens use the card list. */
+@media (min-width: 1000px) {
   .games-mobile-list { display: none !important; }
 
   .games-desktop-layout {
@@ -251,6 +255,9 @@ select option {
     padding: 1.25rem 1.75rem 3rem;
   }
 }
+
+/* Phones and small tablets: the card list only (the two-panel view starts at 1000px). */
+.games-desktop-layout { display: none; }
 
 /* Mobile defaults: hide desktop-only panels */
 .pitching-desktop-layout { display: none; }
